@@ -15,139 +15,143 @@ affiliations:
   - name: Department of Mathematical Sciences, University of Copenhagen, Denmark
     index: 1
     ror: 035b05819
-date: 17 November 2026
+date: 30 November 2026
 bibliography: paper.bib
 ---
 
 # Summary
 
-Metewand is a [command-line tool](https://github.com/jolars/metewand) for
-comparing computational methods written in different programming languages.
-Researchers describe a comparison in a configuration file, supply methods that
-compute answers, and provide a separate evaluator that checks those answers.
-Metewand runs the methods as separate processes and retains their timings,
-evaluated results, failures, and the information needed to identify the data,
-code, and settings used. This supports comparisons in which speed and answer
-quality both matter, such as numerical optimization and statistical estimation.
-The runner is written in Rust, with Python and R packages for authoring
-benchmarks and a versioned protocol for native executables. It runs locally on
-Linux, macOS, and Windows x64. Documentation and runnable examples are available
-at [metewand.org](https://metewand.org).
+[Metewand](https://github.com/jolars/metewand) is a framework and command-line
+tool for benchmarking computational methods across programming languages. To set
+up a benchmark, the researcher specifies which methods to run on which data and
+supplies an independent evaluator that checks the answers. Metewand then runs
+each method in a separate process and records how long it took, how well its
+answer met the evaluation criteria, and whether the run failed. It also records
+which data, code, and settings produced each measurement. This makes it possible
+to compare both speed and accuracy in problems such as numerical optimization
+and statistical estimation. The command-line tool runs on Linux, macOS, and
+Windows. The project also includes small Python and R packages that make it
+easier to write benchmarks in those languages. Metewand is open source under
+either the MIT License or the Apache License, Version 2.0. Its documentation is
+available at [metewand.org](https://metewand.org).
 
 # Statement of Need
 
-Computational benchmarks inform both algorithm development and the choice of
-software for research. A useful comparison must establish that methods receive
-the same inputs, solve the same scientific problem, and meet comparable accuracy
-requirements. Measuring elapsed time alone cannot establish this: a method may
-return an inaccurate answer quickly, reach a different stopping target, or fail
-on configurations where another method succeeds. Analyses such as performance
-profiles [@dolan2002] depend on consistently defined measurements across test
-problems.
+Benchmarks help researchers decide which algorithms to develop and which
+software to use. But for a comparison to be meaningful, the methods studied must
+use the same inputs, solve the same problem, and be judged by the same accuracy
+criteria. For example, one solver may appear faster because it stops at a looser
+tolerance. Another may fail on some of the problems in the benchmark. Both
+outcomes matter when constructing a performance profile\ [@dolan2002], which
+relies on measurements defined consistently across problems.
 
-Researchers often assemble these comparisons from scripts that combine data
-generation, solver calls, timing, validation, and reporting. Extending such a
-comparison to another language introduces additional interfaces and environment
-management. Interrupted experiments and retries also need bookkeeping if
-completed work and failures are to remain interpretable.
+These may seem like simple requirements, but the devil is in the details. A
+benchmark script often generates data, calls solvers (potentially written in
+different languages), measures their runtimes, checks their answers, and
+summarizes the results. Each of these steps can matter for the results and for
+reproducibility. For example, a data generator may use a random seed that is not
+recorded, so the benchmark cannot be repeated. A solver may require a specific
+version of a library, and the benchmark may not record which version was used.
 
-Metewand serves researchers developing numerical and statistical methods who
-need reusable comparisons across software implementations. It separates the
-scientific definition of a problem from its implementations, checks answers
-through a common evaluator, and preserves individual measurements with their
-provenance. Authors retain control over scientific metrics and completion
-criteria, while the runner handles execution and evidence collection.
+In Metewand, the problem defines what the methods should compute, what makes an
+answer valid, and what target, if any, it must reach. An independent evaluator
+applies the same rules to every implementation. The implementations share the
+same data, which the benchmark can load or generate. Problems that need no
+external data can omit the dataset. The author chooses which parts of each run
+to time, and Metewand records the inputs and settings actually used, the timing
+policy, and the outcomes.
 
 # State of the Field
 
-Existing tools address complementary benchmarking needs. hyperfine automates
-repeated command execution, warm-ups, and statistical summaries of performance
-measurements [@hyperfine]. airspeed velocity tracks runtime, memory use, and
-custom measurements across the history of Python packages [@asv]. IOHprofiler
-provides experimentation and performance analysis for iterative optimization
-heuristics, including comparisons at fixed targets and fixed budgets
-[@doerr2018].
+hyperfine runs commands repeatedly and provides warm-ups and statistical
+summaries of runtime\ [@hyperfine]. airspeed velocity tracks runtime, memory
+use, and custom measurements across versions of a Python package\ [@asv].
+IOHprofiler supports experiments with iterative optimization heuristics and
+provides tools for comparing them at fixed targets and fixed
+budgets\ [@doerr2018].
 
-Benchopt is the closest conceptual comparison. It organizes optimization
-benchmarks around datasets, objectives, and solvers, and supports algorithms
-written in multiple languages through a Python framework [@moreau2022]. Metewand
-shares that scientific separation but makes processes and versioned artifacts
-the common interface for every worker role, including data generation and
-evaluation. Its scope includes any bounded computation that produces a checkable
-answer, without requiring an optimization objective.
+The closest relative to Metewand is Benchopt, a Python framework that organizes
+optimization benchmarks around datasets, objectives, and solvers. Benchopt
+supports algorithms written in several languages and can install benchmark
+dependencies with Conda\ [@moreau2022]. Metewand makes a similar separation
+between the problem and the methods used to solve it. It runs data generators,
+methods, and evaluators as separate processes, all using the same versioned
+protocol. Benchmark authors can choose the language and software environment for
+each worker. For example, they can use renv to set up a local R environment.
 
-The contribution is a shared execution and evidence model that combines
-independent scientific validation, explicit measurement boundaries, stable
-identities, and recovery across worker languages. These contracts motivate a
-separate runner: they can remain independent of a host language's object model
-while giving every implementation the same validation and persistence rules.
-Existing scientific code can still be reused, as demonstrated by the Benchopt
-SLOPE integration described below. Statistical analysis and publication plotting
-remain downstream of Metewand's exported records.
+Unlike Benchopt, Metewand is not intended to be a collaborative platform for
+benchmarks. There is no official collection of benchmarks and no public
+repository of benchmark results that users can contribute to.
 
 # Software Design
 
-A YAML manifest separates datasets, problems, implementations, and experiments.
-Dataset parameters describe the input, problem parameters describe the requested
-computation, and implementation parameters describe the method. Execution and
-observation policies control measurement and progress recording separately. This
-distinction prevents an algorithm setting, such as an iteration limit, from
-implicitly becoming a scientific accuracy requirement. Parameter grids and named
-cases expand into a plan that authors can inspect before running code.
+A benchmark starts with a YAML file called a manifest. It says which data to
+use, what problem to solve, and which methods to compare. For example, the
+sample size is a setting for a simulated dataset, an accuracy target belongs to
+the problem, and an iteration limit belongs to the method. The manifest also
+says what to time and how to record progress. Metewand turns grids of parameter
+values and named cases into a plan that the author can inspect before running
+the benchmark.
 
-Workers communicate through a versioned protocol and exchange results as
-validated artifacts. Separate processes let authors combine language runtimes
-and native programs without a shared foreign-function interface. Python and R
-packages expose ordinary functions and lifecycle callbacks, leaving protocol
-handling to the runner's adapters. Process and artifact boundaries add overhead,
-so their inclusion in a measurement must be explicit.
+A compiled program and an R script can take part in the same benchmark. Each
+runs in its own process, called a worker, and talks to Metewand through the same
+versioned protocol. Workers write their results to files that Metewand checks.
+The Python and R packages let authors write ordinary functions to prepare a
+method's inputs or solve the problem. Metewand's worker adapters handle the
+protocol for those functions.
 
-The problem's evaluator independently computes metrics from each returned
-result. Schema validation checks the result's structure, while scientific checks
-determine whether it is valid and whether it reaches a declared target. A valid
-answer can miss that target and still retain its metrics. Without an explicit
-target, successful execution makes no convergence claim. Analytic reference
-cases let authors check evaluators against independently justified answers
-before measuring implementations.
+Metewand checks that a method's answer has the structure the problem requires.
+The evaluator computes metrics and applies the problem's rules for a valid
+answer. For example, it might reject a solution that violates a constraint. The
+evaluator also checks whether the answer meets any accuracy target set by the
+problem. Metewand keeps the metrics for valid answers even when they miss the
+target. When there is no target, a successful run means the answer passed
+validation. Authors can test the evaluator on cases with known answers before
+running the benchmark.
 
-Timing policies distinguish worker startup, method preparation, execution, and
-result serialization. The default wall-time measurement includes preparation,
-execution, and serialization, while excluding worker startup, shared dataset
-construction, and independent evaluation. Problems can authorize other scopes,
-including execution and serialization after untimed preparation. Optional
-callback timing is labeled separately from the runner's outer wall time.
-Profiles can record independently evaluated results from fresh runs at
-successive budgets or from snapshots of one instrumented trajectory. The records
-distinguish the clocks and instrumentation used in these comparisons.
+By default, Metewand measures the wall time spent preparing the method, running
+it, and writing its answer. Metewand builds the shared dataset and starts the
+worker before timing the method, then evaluates the answer afterward. If the
+problem allows it, the author can include worker startup or start the timer
+after preparation. A worker can also time its solver function. Metewand records
+that time separately, and some policies can use it as the primary measurement.
 
-Canonical data representations and content hashes give scientific configurations
-and resolved inputs stable identities. Dataset, implementation, and scheduling
-seeds have separate deterministic derivations, with paired implementation seeds
-within comparisons. Benchmark code remains responsible for initializing its
-random generators. Scheduling can randomize implementation order within
-comparison blocks reproducibly.
+To follow a solver's progress, the author can run it from scratch at different
+budgets, for example by raising the iteration limit for each run. A solver that
+saves intermediate answers can also provide snapshots during a single run. The
+evaluator checks each answer independently, and Metewand records how the answers
+were collected and which clocks were used.
 
-The local run store combines transactional SQLite coordination with immutable
-artifacts. Attempts and validated observations are distinct records, allowing
-failed execution, incomplete scientific results, and accepted measurements to
-remain distinguishable. Resuming a run preserves accepted work. Explicit retries
-create new attempts and retain earlier evidence. Portable result archives
-support offline inspection and export without the original checkout.
+Metewand gives benchmark settings and the inputs it actually uses stable
+identifiers by hashing a standard representation of each. It derives separate
+seeds for the data generator, the methods, and the scheduler. The generator and
+methods can use their seeds to initialize their own random number generators.
+Methods in the same comparison receive the same seed for a given repetition.
+Metewand can use the scheduling seed to shuffle their order reproducibly.
 
-Optional locked execution verifies prepared Nix or uv environments. Docker OCI
-and Apptainer images are also supported on Linux. These backends record
-different kinds of environment evidence. Current execution runs trusted code and
-does not establish complete network or filesystem isolation. Recorded identities
-and environments support reproduction, but hardware and system conditions still
-affect timings.
+When a benchmark stops partway through, Metewand can resume it using the
+measurements it has already accepted. If the author retries a failure, Metewand
+adds a new attempt to the history. It records attempts separately from
+measurements based on valid answers, so researchers can see when a method failed
+during execution, missed the target, or yielded an accepted measurement. For
+local runs, Metewand uses SQLite transactions to keep the records consistent and
+saves result files as immutable artifacts. An archive lets others inspect and
+export the results offline without the original checkout.
+
+Before starting workers, Metewand can verify prepared Nix or uv environments
+against the evidence in its lockfile. On Linux, it can also check Docker OCI or
+Apptainer images against the lockfile before running workers in them. The
+lockfile records details such as the digest of a Docker image. Workers may
+access the filesystem and network, so Metewand assumes their code can be
+trusted. The recorded settings and software help researchers recreate the setup.
+Timings can still vary with the hardware and what else the machine is doing.
 
 # Example
 
-The [least-squares
-example](https://github.com/jolars/metewand/tree/main/examples/least-squares)
-compares gradient descent and cyclic coordinate descent on a shared simulated
-dataset. After declaring the generator, methods, and evaluator, the experiment
-is specified as:
+The least-squares example compares gradient descent with cyclic coordinate
+descent on a simulated dataset. The manifest defines the data generator, the two
+methods, and the problem's evaluator. The experiment below brings them together
+and sets the random seed.
 
 ```yaml
 experiments:
@@ -158,56 +162,36 @@ experiments:
     seed: 7
 ```
 
-The evaluator independently computes the objective and gradient norm. A
-validated variant adds analytic reference cases, an accuracy target, and cases
-limited to one iteration that produce valid answers without reaching the target.
-Authors inspect the configuration with `metewand plan`, run it with
-`metewand run`, and export individual measurements as JSONL or CSV. Retained
-measurements can be inspected with `metewand status` and exported without
-rerunning the methods.
+The evaluator uses the coefficients from each method to compute the objective
+value and the gradient norm. A second manifest sets a target for the gradient
+norm and supplies cases with known answers to check the evaluator. It also runs
+each method for just one iteration. Both methods return valid coefficients in
+those runs, and their gradient norms are still above the target.
 
-# Research Impact Statement
+With the Metewand Python package installed, run these commands from the example
+directory to preview the benchmark, run it, inspect the results, and export them
+as CSV.
 
-Initial integration examples exercise numerical optimization and penalized
-regression. The [adopter
-adapters](https://github.com/jolars/metewand/tree/main/examples/adopters)
-compare Basin and Gomez on the Rosenbrock problem, record native Basin
-trajectories, and compare proximal-gradient and hybrid methods from
-clustlasso-cd. A further comparison combines a Python worker with an R
-fused-lasso implementation. These examples include independent evaluators and
-selected result snapshots. A retained qualification report records interruption
-and recovery checks for all three comparisons, including preservation of
-completed work, explicit retries, and exports that retain the same evidence in
-JSONL and CSV.
+```sh
+metewand plan
+metewand run
+metewand status
+metewand export --output-dir .metewand --format csv --destination tables
+```
 
-The [Benchopt SLOPE
-example](https://github.com/jolars/metewand/tree/main/examples/benchopt-slope)
-compares solvers for regression with a penalty on sorted absolute coefficients.
-It reuses an existing benchmark's dataset generator, proximal-gradient and
-alternating direction method of multipliers (ADMM) solvers, and objective
-evaluator without changing their scientific code. Two iteration budgets and
-three measurement repetitions produce twelve attempts. Six reach the accuracy
-target, while six deliberately limited attempts miss it. All twelve retain valid
-observations and metrics. This provides a concrete example of migrating an
-existing comparison while preserving its scientific definitions and exposing
-unsuccessful outcomes.
+Omit `--format csv` to export JSONL. Both manifests are in the [least-squares
+example](https://github.com/jolars/metewand/tree/main/examples/least-squares).
 
-These author-maintained integrations supply benchmark definitions and validation
-procedures for larger studies. Python and R packages, a native Rust worker
-example, versioned schemas, shared conformance fixtures, and regression tests
-support adaptation to other numerical methods and research software.
+<!-- # Research Impact Statement -->
 
 # AI Usage Disclosure
 
-OpenAI Codex assisted with drafting and editing this manuscript and assembling
-its bibliography. Technical statements were checked against the repository's
-design documentation, manifests, examples, and retained qualification records.
-References were checked against project documentation and original publication
-records.
+OpenAI Codex helped edit this manuscript and assemble the bibliography.
 
 # Acknowledgements
 
-The SLOPE integration reuses scientific code from the Benchopt community's
-`benchmark_slope` project.
+The inspiration for Metewand came from being a part of the Benchopt project, and
+I am grateful to the Benchopt team for their work and for sharing their
+experiences.
 
 # References
