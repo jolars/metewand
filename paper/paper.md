@@ -98,7 +98,7 @@ measurements.
 table icons show inputs and outputs. Rounded blue boxes show actions. Each
 stopwatch marks a separately timed worker. The same evaluator computes each
 fit's objective value and gradient norm from the shared
-data.](figures/workflow.png){width=96%}
+data.](figures/workflow.pdf){width=96%}
 
 A compiled program and an R script can take part in the same benchmark. Each
 runs in its own process, called a worker, and talks to Metewand through the same
@@ -198,7 +198,7 @@ checkpoint at or below the target on this dataset.
 ![Gradient norm along single solves on the simulated least-squares dataset.
 Circles mark independently evaluated checkpoints, and the dotted line marks
 the target of $10^{-8}$. Active wall time includes writing checkpoints and
-excludes pauses for evaluation.](figures/convergence.png){width=96%}
+excludes pauses for evaluation.](figures/convergence.pdf){width=96%}
 
 <!-- # Research Impact Statement -->
 

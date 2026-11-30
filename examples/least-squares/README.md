@@ -70,7 +70,7 @@ independent evaluation.
 ```sh
 metewand run --manifest profile.yaml --output-dir profile-run
 metewand export --output-dir profile-run --destination profile-export --format jsonl
-python ../../paper/figures/plot_convergence.py profile-export/results.jsonl convergence.png
+python ../../paper/figures/plot_convergence.py profile-export/results.jsonl convergence.pdf
 ```
 
 The plotting script requires Matplotlib and writes the plotted points to

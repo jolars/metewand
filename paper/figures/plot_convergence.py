@@ -80,13 +80,13 @@ def plot(curves, target, output):
             censored = True
 
     ax.legend(loc="upper right", frameon=False, fontsize=8.5)
-    fig.savefig(output, dpi=360)
+    fig.savefig(output)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path, help="Metewand results.jsonl")
-    parser.add_argument("output", type=Path, help="Path for the plot PNG")
+    parser.add_argument("output", type=Path, help="Path for the plot PDF")
     args = parser.parse_args()
     curves, target = load_points(args.export)
     plot(curves, target, args.output)
