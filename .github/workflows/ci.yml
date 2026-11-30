@@ -148,6 +148,59 @@ jobs:
                   invoke("export", "--output-dir", run, "--format", format, "--destination", str(project / format))
           PY
 
+  windows-arm64:
+    name: Windows ARM64
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          architecture: arm64
+      - name: Verify native Python
+        run: python -c "import sysconfig; assert sysconfig.get_platform() == 'win-arm64'"
+      - run: rustup target add aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Test native Windows runtime and Python workflows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $filters = @(
+            'runtime_tests::windows_worker_process::'
+            'runtime_tests::run_store_initialization::'
+            'cli_tests::cross_platform::python_starter_uses_the_selected_virtual_environment'
+            'cli_tests::cross_platform::python_generated_datasets_cache_resume_and_exports_are_portable'
+          )
+          foreach ($filter in $filters) {
+            cargo test --locked --target aarch64-pc-windows-msvc --test integration $filter
+          }
+      - name: Install cargo-dist
+        run: irm https://github.com/axodotdev/cargo-dist/releases/download/v0.33.0/cargo-dist-installer.ps1 | iex
+      - name: Build Windows ARM64 release artifacts
+        run: dist build --artifacts=all --target=aarch64-pc-windows-msvc
+      - name: Verify the ARM64 PowerShell installation
+        run: |
+          $archive = Get-Item 'target/distrib/metewand-aarch64-pc-windows-msvc.zip'
+          $expectedHash = (Get-Content -Raw "$($archive.FullName).sha256").Trim() -split '\s+'
+          if ((Get-FileHash -Algorithm SHA256 $archive.FullName).Hash -ne $expectedHash[0]) {
+            throw "SHA-256 mismatch for $($archive.Name)"
+          }
+
+          $installRoot = Join-Path $env:RUNNER_TEMP 'metewand-installer-test'
+          $env:METEWAND_DOWNLOAD_URL = [uri]::new($archive.DirectoryName).AbsoluteUri.TrimEnd('/')
+          $env:METEWAND_INSTALL_DIR = Join-Path $installRoot 'cargo'
+          $env:METEWAND_NO_MODIFY_PATH = '1'
+          $env:XDG_CONFIG_HOME = Join-Path $installRoot 'config'
+          & ./target/distrib/metewand-installer.ps1
+
+          $exe = Join-Path $env:METEWAND_INSTALL_DIR 'bin/metewand.exe'
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $peOffset = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ([BitConverter]::ToUInt32($bytes, $peOffset) -ne 0x4550 -or
+              [BitConverter]::ToUInt16($bytes, $peOffset + 4) -ne 0xAA64) {
+            throw 'Expected a native Windows ARM64 executable'
+          }
+          & $exe --version
+
   nix-lock:
     name: locked Nix package and app
     runs-on: ubuntu-latest
@@ -178,7 +231,7 @@ jobs:
   versionary:
     name: versionary
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, nix-lock, docker-oci, crate, python-package, r-package]
+    needs: [fmt, clippy, test, windows-arm64, nix-lock, docker-oci, crate, python-package, r-package]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -10,7 +10,8 @@ retains settings, timings, metrics, failures, and provenance.
 
 Start with the Metewand Python or R package: write ordinary functions and
 declare your comparison in YAML. The `metewand` CLI checks and runs the
-benchmark on Linux, macOS, and native Windows x64.
+benchmark on Linux, macOS, and Windows x64. Native Windows 11 ARM64 support
+starts with the next release.
 
 Read the [overview](docs/guide/overview.md), follow [getting
 started](docs/guide/getting-started.md), or read the [authoring

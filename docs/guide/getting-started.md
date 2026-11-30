@@ -1,7 +1,8 @@
 # Getting started
 
 This guide installs Metewand and runs a complete benchmark. You need Linux,
-macOS, or native Windows x64 and Python 3.11 or later. Put Python on `PATH`.
+macOS, or Windows x64 or ARM64, plus Python 3.11 or later. On ARM64, use
+Windows 11. Put Python on `PATH`.
 
 ## Install
 
@@ -23,6 +24,8 @@ irm https://metewand.org/install.ps1 | iex
 :::
 
 The installers support x64 and ARM64 on Linux and macOS, and x64 on Windows.
+Native Windows 11 ARM64 installation starts with the next release. To install
+manually on Windows ARM64, download `metewand-aarch64-pc-windows-msvc.zip`.
 They place `metewand` in Cargo's binary directory, normally `~/.cargo/bin`.
 Restart your shell if `metewand` is not on `PATH`, then run `metewand --version`
 to check the installation. You can also download archives and checksums from
