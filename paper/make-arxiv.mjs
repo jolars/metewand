@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -38,6 +39,7 @@ try {
   mkdirSync(build);
   copyFileSync(join(paper, "paper.md"), join(work, "paper.md"));
   copyFileSync(join(paper, "paper.bib"), join(work, "paper.bib"));
+  cpSync(join(paper, "figures"), join(work, "figures"), { recursive: true });
   run("docker", [
     ...dockerArgs,
     "--workdir",

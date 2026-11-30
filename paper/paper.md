@@ -91,7 +91,14 @@ sample size is a setting for a simulated dataset, an accuracy target belongs to
 the problem, and an iteration limit belongs to the method. The manifest also
 says what to time and how to record progress. Metewand turns grids of parameter
 values and named cases into a plan that the author can inspect before running
-the benchmark.
+the benchmark. Figure 1 follows a least-squares comparison from manifest to
+measurements.
+
+![The least-squares workflow for two successful runs. Gold boxes with file or
+table icons show inputs and outputs. Rounded blue boxes show actions. Each
+stopwatch marks a separately timed worker. The same evaluator computes each
+fit's objective value and gradient norm from the shared
+data.](figures/workflow.png){width=96%}
 
 A compiled program and an R script can take part in the same benchmark. Each
 runs in its own process, called a worker, and talks to Metewand through the same
@@ -179,14 +186,26 @@ metewand status
 metewand export --output-dir .metewand --format csv --destination tables
 ```
 
-Omit `--format csv` to export JSONL. Both manifests are in the [least-squares
+Omit `--format csv` to export JSONL. The manifests are in the [least-squares
 example](https://github.com/jolars/metewand/tree/main/examples/least-squares).
+
+A third manifest, `profile.yaml`, follows one solve per method on the same
+seeded dataset. At selected iterations, Metewand pauses the worker to
+evaluate its current coefficients and stops the run once the gradient norm
+meets the target. In Figure 2, cyclic coordinate descent has an earlier
+checkpoint at or below the target on this dataset.
+
+![Gradient norm along single solves on the simulated least-squares dataset.
+Circles mark independently evaluated checkpoints, and the dotted line marks
+the target of $10^{-8}$. Active wall time includes writing checkpoints and
+excludes pauses for evaluation.](figures/convergence.png){width=96%}
 
 <!-- # Research Impact Statement -->
 
 # AI Usage Disclosure
 
-OpenAI Codex helped edit this manuscript and assemble the bibliography.
+OpenAI Codex helped edit this manuscript, assemble the bibliography, and create
+the figures.
 
 # Acknowledgements
 

@@ -16,7 +16,7 @@ def generate(context):
     return {"x": x, "y": y}
 
 
-def gradient_descent(x, y, iterations):
+def gradient_descent(x, y, iterations, *, checkpoint=None):
     """Each iteration performs one full gradient update."""
     n, p = len(x), len(x[0])
     beta = [0.0] * p
@@ -25,28 +25,32 @@ def gradient_descent(x, y, iterations):
         return beta
     # The squared Frobenius norm bounds the largest eigenvalue of X'X.
     step = n / squared_norm
-    for _ in range(iterations):
+    for iteration in range(1, iterations + 1):
         residual = [sum(a * b for a, b in zip(row, beta)) - target
                     for row, target in zip(x, y)]
         gradient = [sum(row[j] * r for row, r in zip(x, residual)) / n
                     for j in range(p)]
         beta = [b - step * g for b, g in zip(beta, gradient)]
+        if checkpoint is not None and checkpoint(iteration, beta):
+            break
     return beta
 
 
-def coordinate_descent(x, y, iterations):
+def coordinate_descent(x, y, iterations, *, checkpoint=None):
     """Each iteration performs one complete cyclic coordinate sweep."""
     p = len(x[0])
     beta = [0.0] * p
     residual = [-target for target in y]
     norms = [sum(row[j] ** 2 for row in x) for j in range(p)]
-    for _ in range(iterations):
+    for iteration in range(1, iterations + 1):
         for j in range(p):
             if norms[j] == 0:
                 continue
             delta = -sum(row[j] * r for row, r in zip(x, residual)) / norms[j]
             beta[j] += delta
             residual = [r + row[j] * delta for row, r in zip(x, residual)]
+        if checkpoint is not None and checkpoint(iteration, beta):
+            break
     return beta
 
 

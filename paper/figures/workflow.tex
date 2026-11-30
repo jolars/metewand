@@ -1,0 +1,93 @@
+% From paper/figures, compile with pdflatex -output-directory=/tmp workflow.tex.
+% Render with pdftocairo -png -r 360 -singlefile /tmp/workflow.pdf workflow.
+\documentclass[tikz,border=1pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetikzlibrary{arrows.meta}
+
+\definecolor{ink}{HTML}{233447}
+\definecolor{connector}{HTML}{526478}
+\definecolor{panelstroke}{HTML}{CDD6DF}
+\definecolor{panelbg}{HTML}{F7F9FB}
+\definecolor{actionstroke}{HTML}{3A638B}
+\definecolor{actionbg}{HTML}{E8F2FC}
+\definecolor{artifactstroke}{HTML}{8B5B29}
+\definecolor{artifactbg}{HTML}{FFF1D9}
+
+\tikzset{
+  panel/.style={draw=panelstroke, fill=panelbg, rounded corners=5pt},
+  heading/.style={anchor=west, inner sep=0pt, font=\sffamily\small\bfseries},
+  column/.style={inner sep=0pt},
+  card/.style={line width=.55pt, minimum height=22pt, inner xsep=6pt, align=center},
+  action/.style={card, draw=actionstroke, fill=actionbg, rounded corners=4pt},
+  artifact/.style={card, draw=artifactstroke, fill=artifactbg, rounded corners=1pt},
+  link/.style={connector, line width=.65pt, -{Stealth[length=4pt,width=4pt]}},
+  branch/.style={connector, line width=.65pt},
+  pics/document/.style={code={
+    \draw (0,0) -- (0,12) -- (6,12) -- (10,8) -- (10,0) -- cycle;
+    \draw (6,12) |- (10,8) (2.5,5.5) -- (7.5,5.5) (2.5,3) -- (7.5,3);
+  }},
+  pics/table/.style={code={
+    \draw (0,0) rectangle (12,12);
+    \draw (0,8) -- (12,8) (0,4) -- (12,4) (6,8) -- (6,0);
+  }},
+  pics/timer/.style={code={
+    \draw (6,5) circle (5) (6,10) -- (6,12) (4,12) -- (8,12);
+    \draw (6,8) -- (6,5) -- (8,5);
+  }},
+  pics/checklist/.style={code={
+    \draw (0,9) -- (1.5,7.5) -- (4,10.5) (6,9) -- (12,9);
+    \draw (0,3) -- (1.5,1.5) -- (4,4.5) (6,3) -- (12,3);
+  }},
+}
+\newcommand{\icon}[2]{%
+  \tikz[x=1pt,y=1pt,baseline=2.8pt,draw=#1,line width=.7pt,
+        line cap=round,line join=round,sharp corners]%
+    \pic {#2};\hspace{4pt}%
+}
+\newcommand{\twolines}[2]{\begin{tabular}[c]{@{}l@{}}#1\\[-2pt]#2\end{tabular}}
+
+\begin{document}
+\begin{tikzpicture}[x=1pt,y=1pt,font=\sffamily\small,text=ink]
+  \draw[panel] (0,0) rectangle (346,-49);
+  \draw[panel] (0,-61) rectangle (346,-195);
+
+  \node[heading] at (10,-10) {Plan};
+  \node[artifact, minimum width=97pt] (manifest) at (61,-32)
+    {\icon{artifactstroke}{document}YAML manifest};
+  \node[action, minimum width=95pt] (expand) at (173,-32)
+    {Expand experiment};
+  \node[artifact, minimum width=97pt] (plan) at (285,-32)
+    {\icon{artifactstroke}{table}Run plan};
+  \draw[link] (manifest) -- (expand);
+  \draw[link] (expand) -- (plan);
+  \draw[link] (173,-49) -- (173,-61);
+
+  \node[heading] at (10,-71) {Run the comparison};
+  \node[action] (generate) at (52,-92) {Generate data};
+  \node[artifact] (data) at (173,-92)
+    {\icon{artifactstroke}{table}Shared data $(X, y)$};
+  \draw[link] (generate) -- (data);
+  \draw[branch] (data.south) |- (9,-110) -- (9,-175);
+  \node[column] at (64,-122) {Timed workers};
+  \node[column] at (145,-122) {Coefficients};
+  \node[column] at (213,-122) {Same evaluator};
+  \node[column] at (297,-122) {Saved measurements};
+
+  \foreach \solver/\initials/\laneY in {Gradient/GD/-144,Coordinate/CD/-175} {
+    \node[action, minimum width=92pt, minimum height=25pt] (worker) at (64,\laneY)
+      {\icon{actionstroke}{timer}\twolines{\solver}{descent}};
+    \node[artifact, minimum width=44pt, minimum height=25pt] (answer) at (145,\laneY)
+      {\icon{artifactstroke}{document}$\hat{\beta}_{\mathrm{\initials}}$};
+    \node[action, minimum width=66pt, minimum height=25pt] (evaluate) at (213,\laneY)
+      {\icon{actionstroke}{checklist}Check fit};
+    \node[artifact, minimum width=78pt, minimum height=25pt] (record) at (297,\laneY)
+      {\icon{artifactstroke}{document}\twolines{Runtime}{and metrics}};
+
+    \draw[link] (9,\laneY) -- (worker);
+    \draw[link] (worker) -- (answer);
+    \draw[link] (answer) -- (evaluate);
+    \draw[link] (evaluate) -- (record);
+  }
+\end{tikzpicture}
+\end{document}

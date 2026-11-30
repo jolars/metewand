@@ -1,0 +1,65 @@
+version: 1
+name: least-squares-profile
+
+datasets:
+  simulated:
+    function: benchmark.py:generate
+    parameters:
+      n_samples: {type: integer, minimum: 1, default: 100}
+      n_features: {type: integer, minimum: 1, default: 3}
+      noise: {type: number, minimum: 0, default: 0.1}
+
+problems:
+  least_squares:
+    result:
+      beta: {type: array, items: number, minItems: 1}
+    metrics:
+      objective: {type: number, minimum: 0, optional: true}
+      gradient_inf: {type: number, minimum: 0, optional: true}
+    evaluator: {function: benchmark.py:evaluate}
+
+implementations:
+  gradient_descent:
+    runner: python
+    protocol-transport: socket
+    entrypoint: profile_worker.py
+    sources: [profile_worker.py, benchmark.py]
+    problem-contracts: [least_squares]
+    capabilities: [streaming_profile]
+    parameters:
+      solver: {type: string, enum: [gradient_descent], default: gradient_descent}
+      iterations: &iterations {type: integer, minimum: 1, maximum: 200, default: 200}
+  coordinate_descent:
+    runner: python
+    protocol-transport: socket
+    entrypoint: profile_worker.py
+    sources: [profile_worker.py, benchmark.py]
+    problem-contracts: [least_squares]
+    capabilities: [streaming_profile]
+    parameters:
+      solver: {type: string, enum: [coordinate_descent], default: coordinate_descent}
+      iterations: *iterations
+
+experiments:
+  - name: comparison
+    problem: least_squares
+    datasets: [simulated]
+    implementations: [gradient_descent, coordinate_descent]
+    observation-policy: convergence
+    seed: 7
+
+observation-policies:
+  convergence:
+    kind: profile
+    metric: gradient_inf
+    direction: at_most
+    threshold: 1.0e-8
+    max-observations: 20
+    max-checkpoint-bytes: 65536
+    max-active-time: 5 s
+    implementations:
+      gradient_descent: &profile
+        delivery: streaming_profile
+        measurement-basis: executor_observed
+        check-schedule: {indices: [1, 2, 3, 4, 5, 6, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96, 128, 160]}
+      coordinate_descent: *profile

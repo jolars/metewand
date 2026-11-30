@@ -58,3 +58,20 @@ Add experiment repetitions or named execution policies for reuse, warm-ups,
 and other controls. Stronger environment backends remain separate roadmap
 work; this example records development-environment
 and observed-control evidence.
+
+## Follow convergence
+
+`profile.yaml` runs each method once on the same seeded dataset. The worker
+yields coefficients at selected iterations, and Metewand stops the solve when
+its independent evaluator verifies a gradient norm at or below `1e-8`.
+The active wall clock includes checkpoint writing and excludes the pauses for
+independent evaluation.
+
+```sh
+metewand run --manifest profile.yaml --output-dir profile-run
+metewand export --output-dir profile-run --destination profile-export --format jsonl
+python ../../paper/figures/plot_convergence.py profile-export/results.jsonl convergence.png
+```
+
+The plotting script requires Matplotlib and writes the plotted points to
+`convergence.csv` alongside the figure.
