@@ -24,6 +24,7 @@ __pycache__/
 
 # Paper builds
 /.task/
+/paper/abstract.txt
 /paper/arxiv.pdf
 /paper/arxiv.tar.gz
 

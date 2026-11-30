@@ -2,6 +2,6 @@ version: "3"
 
 tasks:
   arxiv:
-    desc: Build and validate the arXiv source bundle and preview PDF
+    desc: Build the arXiv source bundle, preview PDF, and submission abstract
     cmds:
       - node paper/make-arxiv.mjs

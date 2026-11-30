@@ -39,6 +39,7 @@ try {
   mkdirSync(build);
   copyFileSync(join(paper, "paper.md"), join(work, "paper.md"));
   copyFileSync(join(paper, "paper.bib"), join(work, "paper.bib"));
+  copyFileSync(join(paper, "arxiv-abstract.lua"), join(work, "arxiv-abstract.lua"));
   cpSync(join(paper, "figures"), join(work, "figures"), { recursive: true });
   run("docker", [
     ...dockerArgs,
@@ -49,10 +50,18 @@ try {
     image,
     "--citeproc",
     "--fail-if-warnings",
+    "--lua-filter=arxiv-abstract.lua",
     "--to=plain",
-    "--output=/dev/null",
+    "--wrap=none",
+    "--output=abstract.txt",
     "paper.md",
   ]);
+  const abstract = readFileSync(join(work, "abstract.txt"), "utf8")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!abstract) {
+    throw new Error("paper.md must contain a nonempty Summary section.");
+  }
   run("docker", [...dockerArgs, image, "-o", "preprint", "paper.md"]);
 
   // Inara embeds the formatted bibliography, so the upload needs no Biber run.
@@ -109,8 +118,10 @@ try {
   ]);
   copyFileSync(join(work, "arxiv.tar.gz"), join(paper, "arxiv.tar.gz"));
   copyFileSync(join(build, "main.pdf"), join(paper, "arxiv.pdf"));
+  writeFileSync(join(paper, "abstract.txt"), abstract);
   console.log(`Upload: ${join(paper, "arxiv.tar.gz")}`);
   console.log(`Preview: ${join(paper, "arxiv.pdf")}`);
+  console.log(`Abstract: ${join(paper, "abstract.txt")}`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
