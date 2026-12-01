@@ -86,6 +86,7 @@ export default defineConfig({
         items: [
           { text: 'Examples', link: '/guide/examples' },
           { text: 'Design', link: '/design' },
+          { text: 'Citation', link: '/cite' },
         ],
       },
     ],

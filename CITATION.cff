@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-message: If you use this software, please cite the release you used. Use the concept
-  DOI to cite the project as a whole.
+message: If you use this software, please cite the paper in preferred-citation.
+  For reproducibility, also cite the archived software release you used.
 type: software
 title: 'Metewand: Reproducible computational benchmarks across languages'
 authors:
@@ -14,3 +14,16 @@ repository-code: https://github.com/jolars/metewand
 license:
   - Apache-2.0
   - MIT
+preferred-citation:
+  type: article
+  title: 'Metewand: Reproducible Computational Benchmarks Across Languages'
+  authors:
+    - family-names: Larsson
+      given-names: Johan
+      orcid: https://orcid.org/0000-0002-4029-5945
+  journal: arXiv
+  year: 2026
+  month: 11
+  date-published: '2026-11-30'
+  doi: 10.48550/arXiv.2611.40969
+  url: https://arxiv.org/abs/2611.40969

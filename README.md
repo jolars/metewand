@@ -1,6 +1,7 @@
 # Metewand <img src="https://raw.githubusercontent.com/jolars/metewand/refs/heads/main/assets/logo.png" align="right" width="160" alt="A green measuring rod with brass ends" />
 
 [![CI](https://github.com/jolars/metewand/actions/workflows/ci.yml/badge.svg)](https://github.com/jolars/metewand/actions/workflows/ci.yml)
+[![arXiv](https://img.shields.io/badge/arXiv-2611.40969-b31b1b)](https://arxiv.org/abs/2611.40969)
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.23699794-blue)](https://doi.org/10.5281/zenodo.23699794)
 [![PyPI](https://img.shields.io/pypi/v/metewand)](https://pypi.org/project/metewand/)
 
@@ -84,10 +85,51 @@ that experiment.
 
 ## Citation
 
-If you use Metewand in your research, please cite the release you used. Select
-that release in the [Zenodo archive](https://doi.org/10.5281/zenodo.23699794)
-and export its citation. To cite Metewand generally, use the concept DOI
-`10.5281/zenodo.23699794`.
+If you use Metewand in your research, please cite the paper.
+
+> Larsson, J. (2026). *Metewand: Reproducible Computational Benchmarks Across
+> Languages* (arXiv:2611.40969). arXiv. <https://arxiv.org/abs/2611.40969>
+
+```bibtex
+@misc{larsson2026metewand,
+  title         = {Metewand: Reproducible Computational Benchmarks Across Languages},
+  author        = {Larsson, Johan},
+  year          = {2026},
+  month         = nov,
+  number        = {arXiv:2611.40969},
+  eprint        = {2611.40969},
+  primaryclass  = {cs.MS},
+  publisher     = {arXiv},
+  doi           = {10.48550/arXiv.2611.40969},
+  archiveprefix = {arXiv}
+}
+```
+
+<details>
+<summary>BibLaTeX</summary>
+
+```bibtex
+@online{larsson2026metewand,
+  title       = {Metewand: Reproducible Computational Benchmarks Across Languages},
+  author      = {Larsson, Johan},
+  date        = {2026-11-30},
+  eprint      = {2611.40969},
+  eprinttype  = {arXiv},
+  eprintclass = {cs.MS},
+  doi         = {10.48550/arXiv.2611.40969},
+  pubstate    = {prepublished}
+}
+```
+
+</details>
+
+For reproducibility, also cite the software release you used. Select that
+release in the [Zenodo archive](https://doi.org/10.5281/zenodo.23699794) and
+export its citation. The concept DOI `10.5281/zenodo.23699794` identifies
+Metewand across all releases.
+
+[CITATION.cff](CITATION.cff) contains the software metadata and preferred paper
+citation. The [citation page](https://metewand.org/cite) provides more formats.
 
 ## Contributing
 
