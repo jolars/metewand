@@ -66,6 +66,7 @@ pub enum CommandResult {
     Scaffold(ScaffoldReport),
     Help(HelpResult),
     Version(VersionResult),
+    GeneratedDocument(GeneratedDocument),
     SchemaList(SchemaListResult),
     SchemaDocument(SchemaDocumentResult),
     Check(CheckResult),
@@ -208,6 +209,7 @@ impl CommandResult {
             }
             Self::Help(result) => result.usage.to_owned(),
             Self::Version(result) => format!("metewand {}\n", result.version),
+            Self::GeneratedDocument(result) => return output.write_all(result.text.as_bytes()),
             Self::SchemaList(result) => result.render_human(),
             Self::SchemaDocument(result) => result.source.to_owned(),
             Self::Check(result) => result.render_human(),
@@ -367,6 +369,7 @@ impl Serialize for CommandResult {
             Self::Scaffold(result) => result.serialize(serializer),
             Self::Help(result) => result.serialize(serializer),
             Self::Version(result) => result.serialize(serializer),
+            Self::GeneratedDocument(result) => result.serialize(serializer),
             Self::SchemaList(result) => result.serialize(serializer),
             Self::SchemaDocument(result) => result.serialize(serializer),
             Self::Check(result) => result.serialize(serializer),
@@ -518,6 +521,13 @@ pub struct HelpResult {
 pub struct VersionResult {
     command: &'static str,
     version: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GeneratedDocument {
+    pub command: &'static str,
+    pub filename: String,
+    pub text: String,
 }
 
 #[derive(Debug, Serialize)]

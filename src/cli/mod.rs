@@ -3,6 +3,7 @@ mod args;
 mod authoring;
 mod bundling;
 mod cache;
+mod documentation;
 mod execution;
 mod export;
 mod inspection;
@@ -329,6 +330,8 @@ fn run(command_line: Vec<OsString>) -> Result<CommandResult, CommandError> {
         Some(Command::Cache { operation }) => cache::command(operation),
         Some(Command::Archive { operation }) => archive::command(operation),
         Some(Command::Bundle(args)) => bundling::command(args),
+        Some(Command::Completions { shell }) => documentation::completions(shell),
+        Some(Command::Man { command }) => documentation::man(&command),
     }
 }
 

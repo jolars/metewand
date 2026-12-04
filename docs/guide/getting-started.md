@@ -81,6 +81,45 @@ dependencies. On Windows, the runner resolves the default `python3` launch to
 `python.exe` when needed. If you use Nix, `devenv shell` provides the
 repository's development tools.
 
+### Command manuals and shell completions
+
+On systems with `man`, save and open the main reference or a page for a specific
+command. For a nested command, pass each command name as a separate argument.
+
+```sh
+metewand man > metewand.1
+man ./metewand.1
+metewand man cache root add > metewand-cache-root-add.1
+man ./metewand-cache-root-add.1
+```
+
+To enable completions in your current shell, run one of these commands. To load
+them every time, add the same commands to your shell's startup file.
+
+::: code-group
+
+```bash [Bash]
+source <(metewand completions bash)
+```
+
+```zsh [Zsh]
+autoload -Uz compinit
+compinit
+source <(metewand completions zsh)
+```
+
+```fish [Fish]
+metewand completions fish | source
+```
+
+```powershell [PowerShell]
+& ([scriptblock]::Create((metewand completions powershell | Out-String)))
+```
+
+:::
+
+Use `metewand completions elvish` to print the Elvish script.
+
 ## Run an existing benchmark
 
 If someone shares a benchmark repository, install the dependencies described in

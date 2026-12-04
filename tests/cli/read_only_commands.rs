@@ -676,6 +676,74 @@ fn every_command_has_versioned_json_output() {
 }
 
 #[test]
+fn cli_documentation_uses_the_command_tree_and_writes_only_to_stdout() {
+    let directory = TempDir::new().unwrap();
+    for (arguments, filename, excerpt) in [
+        (&["man"][..], "metewand.1", "metewand\\-archive(1)"),
+        (
+            &["man", "cache", "root", "add"][..],
+            "metewand-cache-root-add.1",
+            "\\fBmetewand cache root add\\fR [OPTIONS] \\-\\-cache\\-dir <PATH>",
+        ),
+        (
+            &["completions", "bash"][..],
+            "metewand.bash",
+            "--max-attempts",
+        ),
+        (&["completions", "elvish"][..], "metewand.elv", "restore"),
+        (
+            &["completions", "fish"][..],
+            "metewand.fish",
+            "-l cache-dir",
+        ),
+        (
+            &["completions", "powershell"][..],
+            "_metewand.ps1",
+            "Register-ArgumentCompleter",
+        ),
+        (
+            &["completions", "zsh"][..],
+            "_metewand",
+            "#compdef metewand",
+        ),
+    ] {
+        let output = metewand(directory.path(), arguments);
+        assert!(
+            output.status.success(),
+            "{arguments:?}: {}",
+            stderr(&output)
+        );
+        assert!(output.stderr.is_empty());
+        let text = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(text.contains(excerpt), "{arguments:?}: missing {excerpt}");
+
+        let json = metewand(
+            directory.path(),
+            arguments.iter().copied().chain(["--output", "jsonl"]),
+        );
+        assert!(json.status.success(), "{arguments:?}: {}", stderr(&json));
+        assert!(json.stderr.is_empty());
+        let expected = serde_json::json!({
+            "schema_version": 1,
+            "kind": "result",
+            "data": {"command": arguments[0], "filename": filename, "text": text}
+        });
+        assert_eq!(machine_output(&json), expected);
+        assert_eq!(json.stdout.iter().filter(|&&byte| byte == b'\n').count(), 1);
+    }
+
+    for arguments in [
+        &["man", "cache", "add"][..],
+        &["completions", "unknown"][..],
+    ] {
+        let output = metewand(directory.path(), arguments);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn global_output_applies_to_nested_help_and_rejects_repeated_options() {
     let directory = TempDir::new().unwrap();
     let help = metewand(

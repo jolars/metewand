@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand, builder::NonEmptyStringValueParser};
+use clap::{Args, Parser, Subcommand, ValueHint, builder::NonEmptyStringValueParser};
+use clap_complete::Shell;
 
 use crate::core::{canonical::MAX_SAFE_INTEGER, planning::CandidateFilters};
 
@@ -83,12 +84,24 @@ pub(super) enum Command {
         #[command(subcommand)]
         operation: ArchiveCommand,
     },
+    /// Print a shell completion script.
+    Completions {
+        /// Shell to generate completions for.
+        #[arg(value_enum)]
+        shell: Shell,
+    },
+    /// Print a section 1 manual page in roff format.
+    Man {
+        /// Subcommand path, such as cache root add. Omit for the main manual page.
+        #[arg(value_name = "COMMAND")]
+        command: Vec<String>,
+    },
 }
 
 #[derive(Args)]
 pub(super) struct InitArgs {
     /// Destination directory. Defaults to the current directory.
-    #[arg(value_name = "PATH", default_value = ".")]
+    #[arg(value_name = "PATH", default_value = ".", value_hint = ValueHint::DirPath)]
     pub path: PathBuf,
     /// Worker language. Defaults to Python for runnable starters.
     #[arg(long, value_parser = ["python", "r"], conflicts_with = "empty")]
@@ -119,7 +132,7 @@ pub(super) struct ScaffoldArgs {
     #[arg(long, value_name = "NAME", value_parser = NonEmptyStringValueParser::new())]
     pub problem: Option<String>,
     /// Benchmark manifest.
-    #[arg(long, value_name = "PATH", default_value = "metewand.yaml")]
+    #[arg(long, value_name = "PATH", default_value = "metewand.yaml", value_hint = ValueHint::FilePath)]
     pub manifest: PathBuf,
     /// Validate and report proposed changes without writing them.
     #[arg(long)]
@@ -129,7 +142,7 @@ pub(super) struct ScaffoldArgs {
 #[derive(Args)]
 pub(super) struct SelectionArgs {
     /// Benchmark manifest.
-    #[arg(long, value_name = "PATH", default_value = "metewand.yaml")]
+    #[arg(long, value_name = "PATH", default_value = "metewand.yaml", value_hint = ValueHint::FilePath)]
     pub manifest: PathBuf,
     /// Experiment names. Omit to use the manifest default, or all experiments if it has no default.
     #[arg(value_name = "EXPERIMENT", value_parser = NonEmptyStringValueParser::new())]
@@ -179,7 +192,7 @@ pub(super) struct CheckArgs {
     #[arg(long)]
     pub workers: bool,
     /// Local configuration for named download caches.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
     pub runtime_config: Option<PathBuf>,
 }
 
@@ -195,7 +208,7 @@ pub(super) struct PlanArgs {
 #[derive(Args)]
 pub(super) struct LockArgs {
     /// Benchmark manifest.
-    #[arg(long, value_name = "PATH", default_value = "metewand.yaml")]
+    #[arg(long, value_name = "PATH", default_value = "metewand.yaml", value_hint = ValueHint::FilePath)]
     pub manifest: PathBuf,
     /// Verify the existing lock without fetching, building, or updating it.
     #[arg(long)]
@@ -207,13 +220,13 @@ pub(super) struct RunArgs {
     #[command(flatten)]
     pub selection: SelectionArgs,
     /// Run directory. Defaults to .metewand beside the manifest.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub output_dir: Option<PathBuf>,
     /// Separate Metewand cache for verified dataset artifacts.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub cache_dir: Option<PathBuf>,
     /// Local configuration for named download caches.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
     pub runtime_config: Option<PathBuf>,
     /// Narrow the selection by candidate, run, observation, slot, or recorded attempt ID.
     #[arg(long, value_name = "ID", value_parser = NonEmptyStringValueParser::new())]
@@ -241,27 +254,27 @@ pub(super) struct RunArgs {
 #[derive(Args)]
 pub(super) struct RunDirectory {
     /// Existing run directory.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub output_dir: PathBuf,
 }
 
 #[derive(Args)]
 pub(super) struct InspectionArgs {
     /// Benchmark manifest. Defaults to metewand.yaml if no run directory is supplied.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
     pub manifest: Option<PathBuf>,
     /// Run directory or imported archive collection.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub output_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]
 pub(super) struct ExportArgs {
     /// Existing run directory or imported archive collection.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub output_dir: PathBuf,
     /// Create a new directory for the export.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub destination: Option<PathBuf>,
     /// Export format. JSON writes a complete snapshot. JSON Lines and CSV write tidy metric rows.
     #[arg(long, default_value = "jsonl", value_parser = ["json", "jsonl", "csv"])]
@@ -318,7 +331,7 @@ pub(super) enum CacheCommand {
 #[derive(Args)]
 pub(super) struct CacheDirectory {
     /// Metewand artifact cache directory.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub cache_dir: PathBuf,
 }
 
@@ -352,7 +365,7 @@ pub(super) enum ArchiveCommand {
         #[command(flatten)]
         run: RunDirectory,
         /// New .tar.gz archive to write.
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath)]
         destination: PathBuf,
     },
     /// Verify an archive or imported collection offline.
@@ -369,7 +382,7 @@ pub(super) enum ArchiveCommand {
 #[derive(Args)]
 pub(super) struct ArchiveInput {
     /// Archive to read, or imported collection for verify.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub archive: PathBuf,
     /// Maximum number of archive entries.
     #[arg(long, value_name = "N", default_value_t = 1_000_000,
@@ -386,17 +399,17 @@ pub(super) struct ArchiveDestination {
     #[command(flatten)]
     pub input: ArchiveInput,
     /// New destination directory.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub destination: PathBuf,
 }
 
 #[derive(Args)]
 pub(super) struct BundleArgs {
     /// Benchmark manifest.
-    #[arg(long, value_name = "PATH", default_value = "metewand.yaml")]
+    #[arg(long, value_name = "PATH", default_value = "metewand.yaml", value_hint = ValueHint::FilePath)]
     pub manifest: PathBuf,
     /// New build context directory outside the benchmark root.
-    #[arg(long, value_name = "PATH")]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub destination: PathBuf,
     /// Base image pinned by digest.
     #[arg(long, value_name = "IMAGE@sha256:DIGEST", value_parser = NonEmptyStringValueParser::new())]
@@ -405,7 +418,7 @@ pub(super) struct BundleArgs {
     #[arg(long, value_name = "VERSION", value_parser = NonEmptyStringValueParser::new())]
     pub runner_version: Option<String>,
     /// Install script relative to the manifest.
-    #[arg(long, value_name = "PATH", value_parser = NonEmptyStringValueParser::new())]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath, value_parser = NonEmptyStringValueParser::new())]
     pub recipe: Option<String>,
     /// Include pattern relative to the manifest. Repeat to add several patterns.
     #[arg(long, value_name = "PATTERN", value_parser = NonEmptyStringValueParser::new())]

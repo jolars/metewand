@@ -23,6 +23,32 @@
           "kind": { "const": "result" },
           "data": {
             "type": "object",
+            "properties": { "command": { "enum": ["completions", "man"] } },
+            "required": ["command"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "command": { "enum": ["completions", "man"] },
+              "filename": { "type": "string", "minLength": 1 },
+              "text": { "type": "string", "minLength": 1 }
+            },
+            "required": ["command", "filename", "text"],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": { "const": "result" },
+          "data": {
+            "type": "object",
             "properties": { "command": { "const": "recover" } },
             "required": ["command"]
           }
