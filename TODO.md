@@ -303,6 +303,21 @@ runs and scientific identities as the storage model evolves.
   the run. After an abrupt stop and explicit claim removal, the second
   node recovered the open attempt, reused the committed clustlasso-cd
   profile, and verified the completed run archive.
+- [ ] Diagnose shared-run coordination failures from the November 27, 2026
+  clustlasso-cd GenomeDK sweeps with Metewand 0.11.0. The low-correlation
+  sparse logistic run (`10274383_0`) stopped during the hybrid's 64-second
+  calibration pilot with
+  `attempt ownership, lease, or expected revision is stale`. The tall
+  high-correlation Gaussian and BRCA1 runs (`10274384_1`, `10274396_0`)
+  reported the same error. Real-sim (`10274396_2`) stopped during
+  calibration with `database is locked` and published a verified partial
+  archive. The other three published no archive. Logs and job metadata are
+  in the adopter checkout under `outputs/genomedk-20261127/`. Reproduce with
+  one coordinator, BeeGFS project storage, and node-local scratch. Compare
+  with a local-store run and record lease renewal, expected revisions, and
+  SQLite contention around the failing operation. Add a focused regression
+  once the cause is isolated. Verify that recovery preserves committed
+  profiles and calibration decisions.
 - [ ] Qualify publication, cross-host visibility, and recovery on supported HPC
   filesystems. Distinguish compute-node failure from storage-server power
   loss, and batch metadata operations for large runs. Exercise clustlasso-cd
