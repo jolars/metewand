@@ -3,6 +3,10 @@
 devenv.local.nix
 devenv.local.yaml
 
+# Nix build outputs
+/result
+/result-*
+
 # direnv
 .direnv
 

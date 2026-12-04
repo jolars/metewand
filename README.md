@@ -45,6 +45,9 @@ Rust users can also install the CLI from crates.io with Rust 1.98.0 or later:
 cargo install metewand --locked
 ```
 
+Nix users can install the CLI with `nix profile add github:jolars/metewand`.
+See the [Nix installation guide](docs/guide/getting-started.md#with-nix).
+
 ## Try a benchmark
 
 With the CLI and Python worker package

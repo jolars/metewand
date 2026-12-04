@@ -48,6 +48,24 @@ Cargo compiles the `metewand` executable and installs it in Cargo's binary
 directory. Windows builds require the MSVC Rust toolchain and Visual Studio C++
 build tools, including the Windows SDK. Install worker packages separately.
 
+### With Nix
+
+On x64 or ARM64 Linux or Apple Silicon macOS with Nix flakes enabled, install
+the CLI with:
+
+```sh
+nix profile add github:jolars/metewand
+```
+
+To try the CLI without installing it, run:
+
+```sh
+nix run github:jolars/metewand -- --version
+```
+
+The package includes manual pages and completions for Bash, Fish, and Zsh.
+Install worker packages separately.
+
 ### From source
 
 Source builds require Git and Rust 1.98.0. Windows builds use the MSVC Rust
