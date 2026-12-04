@@ -284,10 +284,12 @@ when advisory locks are node-local. When BeeGFS lacks atomic no-replace rename,
 the claim also protects hard-link publication of journal records and ordinary
 rename of fully staged directories. Writers within the coordinator queue before
 opening a SQLite write transaction, so a slow journal sync can delay another
-writer beyond SQLite's busy timeout without making it fail. The coordinator
-refreshes its own expired attempt leases during the next fenced write while
-it still owns the run. Storage-server power loss and disjoint distributed
-shards remain separate concerns.
+writer beyond SQLite's busy timeout without making it fail. A heartbeat renews
+leases during long worker phases, so inspection can identify active attempts.
+If publication stalls past a lease deadline, the coordinator can refresh its
+own expired lease at the next fenced write while it still owns the run.
+Storage-server power loss and disjoint distributed shards remain separate
+concerns.
 
 Portable result archives provide the first recovery boundary. An archive retains
 terminal attempts and pending work independently of SQLite. Restoring it rebuilds

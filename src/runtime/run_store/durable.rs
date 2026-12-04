@@ -69,10 +69,6 @@ impl RunStore {
         })
     }
 
-    pub(crate) fn is_shared(&self) -> bool {
-        self.shared.is_some()
-    }
-
     pub fn open_fresh(root: &Path) -> Result<Self, RunStoreError> {
         Self::open_version(root, &|_| Ok(()), 3, true)
     }

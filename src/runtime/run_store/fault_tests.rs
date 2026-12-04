@@ -110,6 +110,7 @@ fn shared_attempts_survive_expiry_while_their_coordinator_owns_the_run() {
                 850,
             )
             .unwrap();
+        writer.renew(&abandoned, 1_000, 950).unwrap();
         drop(writer);
         drop(store);
         let mut reopened = RunStore::open_shared(root.path()).unwrap();
@@ -121,8 +122,8 @@ fn shared_attempts_survive_expiry_while_their_coordinator_owns_the_run() {
             reopened.renew(&abandoned, 950, 875),
             Err(RunStoreError::StaleAttempt)
         ));
-        assert!(reopened.recover(|| 875).unwrap().terminals.is_empty());
-        let recovered = reopened.recover(|| 901).unwrap().terminals;
+        assert!(reopened.recover(|| 999).unwrap().terminals.is_empty());
+        let recovered = reopened.recover(|| 1_001).unwrap().terminals;
         assert_eq!(recovered.len(), 1);
         assert_eq!(recovered[0].id, abandoned.id());
         assert!(reopened.slot_progress(slot(1)).unwrap().accepted);

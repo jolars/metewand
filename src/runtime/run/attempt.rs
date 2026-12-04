@@ -66,8 +66,10 @@ impl LeaseHeartbeat {
                     receiver.recv_timeout(Duration::from_secs(5))
                 {
                     let owned = owned.lock().expect("lease owner lock");
-                    let current = now();
-                    if let Err(error) = store.renew(&owned, current + LEASE_DURATION_NS, current) {
+                    if let Err(error) = store.renew_with_clock(&owned, || {
+                        let current = now();
+                        (current + LEASE_DURATION_NS, current)
+                    }) {
                         if store.attempt_is_terminal(owned.id())? {
                             return Ok(());
                         }
@@ -143,13 +145,7 @@ impl AttemptExecution {
             Err(error) => return Err(error.into()),
         };
         let owned = Arc::new(Mutex::new(owned));
-        // The shared writer claim protects the run for this coordinator's
-        // lifetime. Shared writes refresh their leases when they fence.
-        let heartbeat = if store.is_shared() {
-            None
-        } else {
-            Some(LeaseHeartbeat::start(&store, owned.clone())?)
-        };
+        let heartbeat = Some(LeaseHeartbeat::start(&store, owned.clone())?);
         Ok(Some(Self {
             profile_references: vec![],
             buffered_metrics: BTreeMap::new(),

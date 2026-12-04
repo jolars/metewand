@@ -1542,7 +1542,22 @@ fn scheduler_interruption_archives_and_resumes_committed_work() {
         ],
     );
     fs::write(&gate, "").unwrap();
-    let events = interrupt_runner(&repo, &marker, &[], 2);
+    let events = interrupt_runner_after(&repo, &marker, &[], 2, || {
+        let report = success(&repo, &["status", "--output-dir", "run"]);
+        report["attempts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|attempt| attempt["finished_at_ns"].is_null())
+            .filter(|attempt| {
+                let timestamp = |key| attempt[key].as_str().unwrap().parse::<u64>().unwrap();
+                attempt["recovery_required"] == false
+                    && timestamp("lease_expires_at_ns")
+                        > timestamp("started_at_ns") + 30_000_000_000
+            })
+            .count()
+            == 2
+    });
     assert_eq!(
         events.matches("\"event\":\"attempt_started\"").count(),
         2,
@@ -1703,6 +1718,17 @@ fn recovery_respects_leases_without_loading_benchmark_code() {
 
 #[cfg(unix)]
 pub(super) fn interrupt_runner(repo: &Path, marker: &Path, args: &[&str], lanes: usize) -> String {
+    interrupt_runner_after(repo, marker, args, lanes, || true)
+}
+
+#[cfg(unix)]
+fn interrupt_runner_after(
+    repo: &Path,
+    marker: &Path,
+    args: &[&str],
+    lanes: usize,
+    mut ready: impl FnMut() -> bool,
+) -> String {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
@@ -1720,13 +1746,13 @@ pub(super) fn interrupt_runner(repo: &Path, marker: &Path, args: &[&str], lanes:
             .lines()
             .filter_map(|pid| pid.parse().ok())
             .collect();
-        if pids.len() == lanes {
+        if pids.len() == lanes && ready() {
             break pids;
         }
         if Instant::now() >= deadline || runner.try_wait().unwrap().is_some() {
             let _ = runner.kill();
             panic!(
-                "workers did not enter execution: {:?}",
+                "workers did not reach the interruption condition: {:?}",
                 runner.wait_with_output()
             );
         }

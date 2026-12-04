@@ -315,25 +315,32 @@ impl RunStore {
         Ok(advanced)
     }
 
-    /// Renews the reservation, owned finalization lease, and live staging leases together.
-    ///
-    /// # Errors
-    /// Rejects expired/released leases, stale revisions, shortened expiration,
-    /// invalid timestamps, and database errors. Expired claims require recovery.
+    #[cfg(test)]
     pub fn renew(
         &mut self,
         attempt: &OwnedAttempt,
         expires_at_ns: u64,
         now_ns: u64,
     ) -> Result<(), RunStoreError> {
+        self.renew_with_clock(attempt, || (expires_at_ns, now_ns))
+    }
+
+    /// Renew the owner's leases using timestamps sampled after acquiring the
+    /// write lock. Shared owners can renew after a publication stall while
+    /// the original coordinator still holds the run.
+    pub(crate) fn renew_with_clock(
+        &mut self,
+        attempt: &OwnedAttempt,
+        clock: impl FnOnce() -> (u64, u64),
+    ) -> Result<(), RunStoreError> {
+        let tx = self.transaction()?;
+        let (expires_at_ns, now_ns) = clock();
         let now = timestamp(now_ns)?;
         let expires = timestamp(expires_at_ns)?;
         if expires <= now {
             return Err(invalid("lease expiration must be in the future"));
         }
-        let tx = self.transaction()?;
-        attempt.shared_lease_duration(&tx)?;
-        fence_lease(&tx, attempt, now)?;
+        fence(&tx, attempt, now)?;
         let mut query = tx.prepare("SELECT id, expires_at_ns FROM leases WHERE attempt_id = ?1 AND released_at_ns IS NULL AND (purpose IN ('reservation', 'finalization') OR (purpose = 'staging' AND expires_at_ns > ?2))")?;
         let leases = query
             .query_map(
@@ -346,6 +353,9 @@ impl RunStore {
             .collect::<Result<Vec<_>, _>>()?;
         drop(query);
         for (id, old_expiry) in leases {
+            if attempt.shared_lease.is_some() && expires <= old_expiry {
+                continue;
+            }
             if expires < old_expiry {
                 return Err(invalid("lease renewal cannot shorten expiration"));
             }
