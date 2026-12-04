@@ -35,6 +35,7 @@ fn linked_journal_record_replays_once_after_process_death() {
             previous: Some(previous),
             failed: false,
             _scratch: tempfile::tempdir_in(&root).unwrap(),
+            coordinator: Arc::new(()),
             writer_claim: Some(WriterClaim::acquire(&root).unwrap()),
             _writer: File::open(root.join(".shared-writer.lock")).unwrap(),
         };
@@ -299,6 +300,42 @@ fn failed_publication_revokes_further_local_commits_until_replay() {
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(kinds, ["committed", "reopened"]);
+}
+
+#[test]
+fn shared_transactions_serialize_before_taking_the_sqlite_write_lock() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = RunStore::open_shared(root.path()).unwrap();
+    let mut other = store.reconnect().unwrap();
+    other
+        .connection
+        .busy_timeout(std::time::Duration::ZERO)
+        .unwrap();
+    let tx = store.transaction().unwrap();
+    assert!(matches!(
+        other.shared.as_ref().unwrap().try_lock(),
+        Err(std::sync::TryLockError::WouldBlock)
+    ));
+    assert!(matches!(
+        other.connection.execute_batch("BEGIN IMMEDIATE"),
+        Err(rusqlite::Error::SqliteFailure(error, _)) if error.code == rusqlite::ErrorCode::DatabaseBusy
+    ));
+    tx.execute(
+        "INSERT INTO events(occurred_at_ns,kind,payload_json) VALUES (1,'first','{}')",
+        [],
+    )
+    .unwrap();
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || event(&mut other, 2, "second"));
+        tx.commit().unwrap();
+        writer.join().unwrap().unwrap();
+    });
+    let snapshot = StoreSnapshot::read(root.path()).unwrap();
+    let kinds: Vec<_> = snapshot.tables["event"]
+        .iter()
+        .map(|event| &event["kind"])
+        .collect();
+    assert_eq!(kinds, ["first", "second"]);
 }
 
 #[test]

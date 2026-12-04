@@ -282,8 +282,12 @@ Each shared run has one coordinator. Linux BeeGFS runs claim a directory on
 shared storage so the coordinator can exclude writers on other nodes even
 when advisory locks are node-local. When BeeGFS lacks atomic no-replace rename,
 the claim also protects hard-link publication of journal records and ordinary
-rename of fully staged directories. Storage-server power loss
-and disjoint distributed shards remain separate concerns.
+rename of fully staged directories. Writers within the coordinator queue before
+opening a SQLite write transaction, so a slow journal sync can delay another
+writer beyond SQLite's busy timeout without making it fail. The coordinator
+refreshes its own expired attempt leases during the next fenced write while
+it still owns the run. Storage-server power loss and disjoint distributed
+shards remain separate concerns.
 
 Portable result archives provide the first recovery boundary. An archive retains
 terminal attempts and pending work independently of SQLite. Restoring it rebuilds

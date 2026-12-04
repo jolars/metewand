@@ -55,6 +55,7 @@ impl RunStore {
     }
 
     pub(crate) fn reconnect(&self) -> Result<Self, RunStoreError> {
+        let _journal = self.lock_journal()?;
         let connection = open_database(&self.database_path)?;
         configure(&connection)?;
         if self.shared.is_some() {
@@ -66,6 +67,10 @@ impl RunStore {
             root: self.root.clone(),
             shared: self.shared.clone(),
         })
+    }
+
+    pub(crate) fn is_shared(&self) -> bool {
+        self.shared.is_some()
     }
 
     pub fn open_fresh(root: &Path) -> Result<Self, RunStoreError> {

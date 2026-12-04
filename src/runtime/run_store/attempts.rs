@@ -1,3 +1,5 @@
+use std::sync::Weak;
+
 use crate::core::{
     canonical::{CanonicalValue, MAX_SAFE_INTEGER},
     identity::run_attempt_id,
@@ -6,7 +8,7 @@ use crate::core::{
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 
-use super::{RunStore, RunStoreError};
+use super::{RunStore, RunStoreError, shared::StoreTransaction};
 
 /// An execution phase; terminal outcomes require `commit_finalization`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,6 +73,7 @@ pub struct OwnedAttempt {
     pub(super) updated_at_ns: u64,
     pub(super) lease_id: String,
     pub(super) owner_token: String,
+    pub(super) shared_lease: Option<(Weak<()>, i64)>,
 }
 
 impl OwnedAttempt {
@@ -93,6 +96,23 @@ impl OwnedAttempt {
     #[must_use]
     pub fn updated_at_ns(&self) -> u64 {
         self.updated_at_ns
+    }
+
+    fn shared_lease_duration(
+        &self,
+        tx: &StoreTransaction<'_>,
+    ) -> Result<Option<i64>, RunStoreError> {
+        let Some((coordinator, duration)) = &self.shared_lease else {
+            return Ok(None);
+        };
+        if tx
+            .coordinator()
+            .is_some_and(|current| current.ptr_eq(coordinator))
+        {
+            Ok(Some(*duration))
+        } else {
+            Err(RunStoreError::StaleAttempt)
+        }
     }
 }
 
@@ -257,6 +277,9 @@ impl RunStore {
             };
         }
         append_transition(&tx, &id.to_string(), None, "reserved", 0, now, details)?;
+        let shared_lease = tx
+            .coordinator()
+            .map(|coordinator| (coordinator, lease.expires_at_ns as i64 - now));
         tx.commit()?;
         Ok(OwnedAttempt {
             id,
@@ -266,6 +289,7 @@ impl RunStore {
             updated_at_ns: now_ns,
             lease_id: lease.id,
             owner_token: lease.owner_token,
+            shared_lease,
         })
     }
 
@@ -308,7 +332,8 @@ impl RunStore {
             return Err(invalid("lease expiration must be in the future"));
         }
         let tx = self.transaction()?;
-        fence(&tx, attempt, now)?;
+        attempt.shared_lease_duration(&tx)?;
+        fence_lease(&tx, attempt, now)?;
         let mut query = tx.prepare("SELECT id, expires_at_ns FROM leases WHERE attempt_id = ?1 AND released_at_ns IS NULL AND (purpose IN ('reservation', 'finalization') OR (purpose = 'staging' AND expires_at_ns > ?2))")?;
         let leases = query
             .query_map(
@@ -415,7 +440,7 @@ impl RunStore {
 }
 
 pub(super) fn commit_finalization_in(
-    tx: &Transaction<'_>,
+    tx: &StoreTransaction<'_>,
     attempt: &OwnedAttempt,
     outcome: TerminalOutcome,
     artifact: ArtifactRegistration,
@@ -522,7 +547,7 @@ pub(super) fn commit_terminal_in(
 }
 
 pub(super) fn validate_finalization(
-    tx: &Transaction<'_>,
+    tx: &StoreTransaction<'_>,
     attempt: &OwnedAttempt,
     outcome: &TerminalOutcome,
     now: i64,
@@ -593,6 +618,34 @@ fn satisfied(db: &Connection, slot: &str) -> Result<bool, RunStoreError> {
 // Every writer checks fencing after taking the write lock. Expiry is not
 // permission to release or replace a claim; only recovery may resolve it.
 pub(super) fn fence(
+    tx: &StoreTransaction<'_>,
+    attempt: &OwnedAttempt,
+    now: i64,
+) -> Result<String, RunStoreError> {
+    if let Some(duration) = attempt.shared_lease_duration(tx)? {
+        let now = now.max(timestamp(attempt.updated_at_ns)?);
+        let expires = now.saturating_add(duration);
+        // The same coordinator still owns the shared run after a stall.
+        // Refresh its leases in the transaction that checks the revision and
+        // owner. Recovery continues to use the expiry recorded in the journal.
+        tx.execute(
+            "UPDATE leases SET expires_at_ns = ?4
+             WHERE attempt_id = ?1 AND owner_token = ?2 AND released_at_ns IS NULL
+             AND id IN (?3, (SELECT lease_id FROM finalization_claims WHERE attempt_id = ?1))
+             AND expires_at_ns <= ?5",
+            params![
+                attempt.id.to_string(),
+                attempt.owner_token,
+                attempt.lease_id,
+                expires,
+                now
+            ],
+        )?;
+    }
+    fence_lease(tx, attempt, now)
+}
+
+fn fence_lease(
     tx: &Transaction<'_>,
     attempt: &OwnedAttempt,
     now: i64,

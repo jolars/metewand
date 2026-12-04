@@ -585,6 +585,7 @@ fn expired_attempt(
                     updated_at_ns,
                     lease_id,
                     owner_token,
+                    shared_lease: None,
                 },
                 state,
             ))

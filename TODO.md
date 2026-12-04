@@ -303,21 +303,22 @@ runs and scientific identities as the storage model evolves.
   the run. After an abrupt stop and explicit claim removal, the second
   node recovered the open attempt, reused the committed clustlasso-cd
   profile, and verified the completed run archive.
-- [ ] Diagnose shared-run coordination failures from the November 27, 2026
-  clustlasso-cd GenomeDK sweeps with Metewand 0.11.0. The low-correlation
-  sparse logistic run (`10274383_0`) stopped during the hybrid's 64-second
-  calibration pilot with
-  `attempt ownership, lease, or expected revision is stale`. The tall
-  high-correlation Gaussian and BRCA1 runs (`10274384_1`, `10274396_0`)
-  reported the same error. Real-sim (`10274396_2`) stopped during
-  calibration with `database is locked` and published a verified partial
-  archive. The other three published no archive. Logs and job metadata are
-  in the adopter checkout under `outputs/genomedk-20261127/`. Reproduce with
-  one coordinator, BeeGFS project storage, and node-local scratch. Compare
-  with a local-store run and record lease renewal, expected revisions, and
-  SQLite contention around the failing operation. Add a focused regression
-  once the cause is isolated. Verify that recovery preserves committed
-  profiles and calibration decisions.
+- [x] Fix shared-run coordination failures from the November 27, 2026
+  clustlasso-cd GenomeDK sweeps. The three stale-lease runs
+  (`10274383_0`, `10274384_1`, `10274396_0`) last committed renewals within
+  two seconds of one another across three nodes. Real-sim (`10274396_2`)
+  showed a 12-second publication delay and reported `database is locked`.
+  The journals show where each run stalled. They do not identify the
+  infrastructure event that caused the stalls. Logs are in the adopter
+  checkout under `outputs/genomedk-20261127/`. On BeeGFS with XFS scratch,
+  delaying the revision-2 journal sync by 35 seconds reproduced lease expiry
+  in 0.11.0. Delaying an observation journal sync by 24 seconds reproduced
+  SQLite contention. The local control completed (job `11392164`).
+  Shared coordinators now refresh their own leases during fenced writes and
+  queue writers before opening SQLite transactions. Both delayed runs
+  completed with the fix (job `11392173`). Recovery on copies of all four
+  runs preserved 115 finished attempts, 222 observations, and six frozen
+  calibration decisions and produced verified archives (job `11392145`).
 - [ ] Qualify publication, cross-host visibility, and recovery on supported HPC
   filesystems. Distinguish compute-node failure from storage-server power
   loss, and batch metadata operations for large runs. Exercise clustlasso-cd

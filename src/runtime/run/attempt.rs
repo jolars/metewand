@@ -47,8 +47,45 @@ pub(super) struct AttemptExecution {
     buffered_metrics: BTreeMap<RecordId<MetricsArtifact>, PathBuf>,
     owned: Arc<Mutex<OwnedAttempt>>,
     owner: String,
+    heartbeat: Option<LeaseHeartbeat>,
+}
+
+struct LeaseHeartbeat {
     stop: mpsc::Sender<()>,
-    heartbeat: Option<thread::JoinHandle<Result<(), RunStoreError>>>,
+    thread: thread::JoinHandle<Result<(), RunStoreError>>,
+}
+
+impl LeaseHeartbeat {
+    fn start(store: &RunStore, owned: Arc<Mutex<OwnedAttempt>>) -> Result<Self, RunError> {
+        let mut store = store.reconnect()?;
+        let (stop, receiver) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("metewand-lease".into())
+            .spawn(move || {
+                while let Err(mpsc::RecvTimeoutError::Timeout) =
+                    receiver.recv_timeout(Duration::from_secs(5))
+                {
+                    let owned = owned.lock().expect("lease owner lock");
+                    let current = now();
+                    if let Err(error) = store.renew(&owned, current + LEASE_DURATION_NS, current) {
+                        if store.attempt_is_terminal(owned.id())? {
+                            return Ok(());
+                        }
+                        return Err(error);
+                    }
+                }
+                Ok(())
+            })?;
+        Ok(Self { stop, thread })
+    }
+
+    fn finish(self) -> Result<(), RunError> {
+        let _ = self.stop.send(());
+        self.thread
+            .join()
+            .map_err(|_| RunError::ExecutionThreadPanic)??;
+        Ok(())
+    }
 }
 
 pub(super) struct PublishedObservation {
@@ -106,38 +143,20 @@ impl AttemptExecution {
             Err(error) => return Err(error.into()),
         };
         let owned = Arc::new(Mutex::new(owned));
-        let mut heartbeat_store = store.reconnect()?;
-        let heartbeat_owned = owned.clone();
-        let (stop, receiver) = mpsc::channel();
-        let heartbeat = thread::Builder::new()
-            .name("metewand-lease".into())
-            .spawn(move || {
-                loop {
-                    match receiver.recv_timeout(Duration::from_secs(5)) {
-                        Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            let owned = heartbeat_owned.lock().expect("lease owner lock");
-                            let current = now();
-                            if let Err(error) =
-                                heartbeat_store.renew(&owned, current + LEASE_DURATION_NS, current)
-                            {
-                                if heartbeat_store.attempt_is_terminal(owned.id())? {
-                                    return Ok(());
-                                }
-                                return Err(error);
-                            }
-                        }
-                    }
-                }
-            })?;
+        // The shared writer claim protects the run for this coordinator's
+        // lifetime. Shared writes refresh their leases when they fence.
+        let heartbeat = if store.is_shared() {
+            None
+        } else {
+            Some(LeaseHeartbeat::start(&store, owned.clone())?)
+        };
         Ok(Some(Self {
             profile_references: vec![],
             buffered_metrics: BTreeMap::new(),
             store,
             owned,
             owner,
-            stop,
-            heartbeat: Some(heartbeat),
+            heartbeat,
         }))
     }
 
@@ -406,11 +425,8 @@ impl AttemptExecution {
     }
 
     fn finish_heartbeat(&mut self) -> Result<(), RunError> {
-        let _ = self.stop.send(());
-        if let Some(handle) = self.heartbeat.take() {
-            handle
-                .join()
-                .map_err(|_| RunError::ExecutionThreadPanic)??;
+        if let Some(heartbeat) = self.heartbeat.take() {
+            heartbeat.finish()?;
         }
         Ok(())
     }
@@ -418,10 +434,7 @@ impl AttemptExecution {
 
 impl Drop for AttemptExecution {
     fn drop(&mut self) {
-        let _ = self.stop.send(());
-        if let Some(handle) = self.heartbeat.take() {
-            let _ = handle.join();
-        }
+        let _ = self.finish_heartbeat();
     }
 }
 

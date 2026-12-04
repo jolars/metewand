@@ -65,6 +65,71 @@ fn seed(store: &mut RunStore, measurement: bool) {
     seed_kind(store, measurement, false, false);
 }
 
+#[test]
+fn shared_attempts_survive_expiry_while_their_coordinator_owns_the_run() {
+    for shared in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = if shared {
+            RunStore::open_shared(root.path()).unwrap()
+        } else {
+            RunStore::open_fresh(root.path()).unwrap()
+        };
+        seed_kind(&mut store, true, true, false);
+        let reserved = reserve(&mut store);
+        let mut writer = store.reconnect().unwrap();
+        let advanced = writer.advance(&reserved, AttemptPhase::Materializing, 200);
+        if !shared {
+            assert!(matches!(advanced, Err(RunStoreError::StaleAttempt)));
+            continue;
+        }
+        let advanced = advanced.unwrap();
+        assert!(matches!(
+            writer.advance(&reserved, AttemptPhase::Materializing, 300),
+            Err(RunStoreError::StaleAttempt)
+        ));
+        let owned = writer
+            .begin_finalization(&advanced, lease("claim", 400), 310)
+            .unwrap()
+            .attempt;
+        observe(&mut writer, &owned, 410, None);
+        // Expire the reservation, claim, and stage during both halves of
+        // finalization. Each check must still recognize the same owner.
+        let mut timestamps = [420, 600, 800].into_iter();
+        let finished = writer
+            .publish_finalization(&owned, TerminalOutcome::Accepted, &[], payload, || {
+                timestamps.next().unwrap()
+            })
+            .unwrap();
+        assert_eq!(finished.terminal.finished_at_ns, 600);
+
+        let abandoned = writer
+            .reserve(
+                slot(2),
+                RetryAuthorization::FirstAttempt,
+                lease("abandoned", 900),
+                850,
+            )
+            .unwrap();
+        drop(writer);
+        drop(store);
+        let mut reopened = RunStore::open_shared(root.path()).unwrap();
+        assert!(matches!(
+            reopened.advance(&abandoned, AttemptPhase::Materializing, 875),
+            Err(RunStoreError::StaleAttempt)
+        ));
+        assert!(matches!(
+            reopened.renew(&abandoned, 950, 875),
+            Err(RunStoreError::StaleAttempt)
+        ));
+        assert!(reopened.recover(|| 875).unwrap().terminals.is_empty());
+        let recovered = reopened.recover(|| 901).unwrap().terminals;
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].id, abandoned.id());
+        assert!(reopened.slot_progress(slot(1)).unwrap().accepted);
+        assert!(reopened.slot_progress(slot(2)).unwrap().interrupted);
+    }
+}
+
 fn seed_kind(store: &mut RunStore, measurement: bool, streaming: bool, calibration: bool) {
     let tx = store.transaction().unwrap();
     tx.execute(

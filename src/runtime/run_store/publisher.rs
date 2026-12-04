@@ -419,13 +419,27 @@ impl Stage {
 }
 
 fn check_stage(
-    tx: &Transaction<'_>,
+    tx: &super::shared::StoreTransaction<'_>,
     attempt: &OwnedAttempt,
     stage: &Stage,
     now: u64,
 ) -> Result<(), RunStoreError> {
     let now = timestamp(now)?;
     fence(tx, attempt, now)?;
+    if attempt.shared_lease.is_some() {
+        tx.execute(
+            "UPDATE leases SET expires_at_ns = (SELECT expires_at_ns FROM leases WHERE id = ?4)
+             WHERE id = ?1 AND attempt_id = ?2 AND owner_token = ?3 AND purpose = 'staging'
+             AND released_at_ns IS NULL AND expires_at_ns <= ?5",
+            params![
+                stage.lease_id,
+                attempt.id().to_string(),
+                attempt.owner_token,
+                attempt.lease_id,
+                now
+            ],
+        )?;
+    }
     let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM leases WHERE id = ?1 AND attempt_id = ?2
         AND owner_token = ?3 AND purpose = 'staging' AND released_at_ns IS NULL AND expires_at_ns > ?4)",
         params![stage.lease_id, attempt.id().to_string(), attempt.owner_token, now], |r| r.get(0))?;

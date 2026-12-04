@@ -8,7 +8,7 @@ use std::{
     io,
     ops::Deref,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, Weak},
 };
 
 use super::{RunStore, RunStoreError, attempts::invalid};
@@ -69,8 +69,9 @@ pub(super) struct SharedJournal {
     next: u64,
     previous: Option<String>,
     failed: bool,
-    // Reconnected attempt and heartbeat stores retain scratch and ownership.
+    // Reconnected stores retain scratch and ownership.
     _scratch: tempfile::TempDir,
+    coordinator: Arc<()>,
     writer_claim: Option<WriterClaim>,
     _writer: File,
 }
@@ -146,6 +147,7 @@ impl RunStore {
             previous,
             failed: false,
             _scratch: scratch,
+            coordinator: Arc::new(()),
             writer_claim,
             _writer: writer,
         };
@@ -180,24 +182,36 @@ impl RunStore {
         destination: &Path,
     ) -> Result<(), PublicationError> {
         publication::publish_prepared_directory_with(stage, destination, |source, target| {
-            rename_directory(self.shared.as_deref(), source, target)
+            let journal = self.lock_journal().map_err(io::Error::other)?;
+            rename_directory(journal.as_deref(), source, target)
         })
     }
 
+    pub(super) fn lock_journal(
+        &self,
+    ) -> Result<Option<MutexGuard<'_, SharedJournal>>, RunStoreError> {
+        self.shared.as_deref().map(SharedJournal::lock).transpose()
+    }
+
     pub(super) fn transaction(&mut self) -> Result<StoreTransaction<'_>, RunStoreError> {
+        // Shared writers must wait for durable publication before opening a
+        // SQLite write transaction. The filesystem can take longer than the
+        // SQLite busy timeout even when every writer is in this process.
+        let shared = self
+            .shared
+            .as_deref()
+            .map(SharedJournal::lock)
+            .transpose()?;
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        Ok(StoreTransaction {
-            tx,
-            shared: self.shared.as_ref(),
-        })
+        Ok(StoreTransaction { tx, shared })
     }
 }
 
 pub(super) struct StoreTransaction<'a> {
     tx: Transaction<'a>,
-    shared: Option<&'a Arc<Mutex<SharedJournal>>>,
+    shared: Option<MutexGuard<'a, SharedJournal>>,
 }
 
 impl<'a> Deref for StoreTransaction<'a> {
@@ -208,22 +222,20 @@ impl<'a> Deref for StoreTransaction<'a> {
 }
 
 impl StoreTransaction<'_> {
-    pub(super) fn rename_directory(&self, source: &Path, destination: &Path) -> io::Result<()> {
-        rename_directory(self.shared.map(Arc::as_ref), source, destination)
+    pub(super) fn coordinator(&self) -> Option<Weak<()>> {
+        self.shared
+            .as_ref()
+            .map(|journal| Arc::downgrade(&journal.coordinator))
     }
 
-    pub fn commit(self) -> Result<(), RunStoreError> {
-        let Some(shared) = self.shared else {
+    pub(super) fn rename_directory(&self, source: &Path, destination: &Path) -> io::Result<()> {
+        rename_directory(self.shared.as_deref(), source, destination)
+    }
+
+    pub fn commit(mut self) -> Result<(), RunStoreError> {
+        let Some(journal) = self.shared.as_mut() else {
             return Ok(self.tx.commit()?);
         };
-        let mut journal = shared
-            .lock()
-            .map_err(|_| invalid("shared journal lock was poisoned"))?;
-        if journal.failed {
-            return Err(invalid(
-                "shared publication failed; reopen the run to reconstruct local state",
-            ));
-        }
         let texts = self.tx.prepare("SELECT collection,before_json,after_json FROM temp.durable_changes ORDER BY sequence")?
             .query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,Option<String>>(2)?)))?
             .collect::<Result<Vec<_>,_>>()?;
@@ -269,22 +281,15 @@ impl StoreTransaction<'_> {
 }
 
 fn rename_directory(
-    shared: Option<&Mutex<SharedJournal>>,
+    _shared: Option<&SharedJournal>,
     source: &Path,
     destination: &Path,
 ) -> io::Result<()> {
-    let Some(shared) = shared else {
-        return publication::rename_no_replace(source, destination);
-    };
-    // The journal owns the cross-process writer lock. Its mutex serializes
-    // every shared directory move across this coordinator's connections.
-    let _writer = shared
-        .lock()
-        .map_err(|_| io::Error::other("shared journal lock was poisoned"))?;
     match publication::rename_no_replace(source, destination) {
         #[cfg(unix)]
         Err(error)
-            if _writer.writer_claim.is_some() && publication::no_replace_unsupported(&error) =>
+            if _shared.is_some_and(|journal| journal.writer_claim.is_some())
+                && publication::no_replace_unsupported(&error) =>
         {
             rename_directory_under_lock(source, destination)
         }
@@ -293,6 +298,18 @@ fn rename_directory(
 }
 
 impl SharedJournal {
+    fn lock(journal: &Mutex<Self>) -> Result<MutexGuard<'_, Self>, RunStoreError> {
+        let journal = journal
+            .lock()
+            .map_err(|_| invalid("shared journal lock was poisoned"))?;
+        if journal.failed {
+            return Err(invalid(
+                "shared publication failed; reopen the run to reconstruct local state",
+            ));
+        }
+        Ok(journal)
+    }
+
     fn publish(&mut self, changes: Vec<DurableChange>) -> Result<(), RunStoreError> {
         if self.next > MAX_SAFE_INTEGER {
             return Err(invalid("shared journal sequence exhausted"));
