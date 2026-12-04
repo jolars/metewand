@@ -295,8 +295,11 @@ fn prepare(root: &Path, scenario: &str) {
     if !scenario.starts_with("recover-") {
         return;
     }
-    let attempt = reserve(&mut store);
+    let mut attempt = reserve(&mut store);
     if scenario == "recover-artifact" {
+        // Leave a complete orphan by fencing the final registration on expiry.
+        // A live shared coordinator would renew the lease during that check.
+        attempt.shared_lease = None;
         let mut times = [20, 100].into_iter();
         assert!(
             store
@@ -308,7 +311,7 @@ fn prepare(root: &Path, scenario: &str) {
         return;
     }
     let observation = observe(&mut store, &attempt, 11, None);
-    let attempt = claim(&mut store, &attempt);
+    let mut attempt = claim(&mut store, &attempt);
     if scenario == "recover-interrupted" {
         assert!(
             store
@@ -324,6 +327,7 @@ fn prepare(root: &Path, scenario: &str) {
                 .is_err()
         );
     } else {
+        attempt.shared_lease = None;
         let mut times = [20, 20, 100].into_iter();
         assert!(
             store
@@ -831,7 +835,7 @@ fn count_where(db: &Connection, condition: &str) -> i64 {
     .unwrap()
 }
 
-fn campaign(scenario: &str) -> BTreeSet<String> {
+fn campaign(scenario: &str, shard: usize, shard_count: usize) -> BTreeSet<String> {
     let fixture = tempfile::tempdir().unwrap();
     prepare(fixture.path(), scenario);
     let baseline = tempfile::tempdir().unwrap();
@@ -857,7 +861,12 @@ fn campaign(scenario: &str) -> BTreeSet<String> {
         }
     }
     audit(baseline.path(), scenario);
-    for target in 1..=boundaries.len() {
+    // Every shard checks the baseline. Together they replay each boundary once.
+    let targets = (shard..boundaries.len())
+        .step_by(shard_count)
+        .map(|index| index + 1);
+    let replayed = targets.len();
+    for target in targets {
         let root = tempfile::tempdir().unwrap();
         copy_fixture(fixture.path(), root.path());
         let (output, observed) = run(root.path(), scenario, target);
@@ -874,7 +883,10 @@ fn campaign(scenario: &str) -> BTreeSet<String> {
         );
         audit(root.path(), scenario);
     }
-    eprintln!("{scenario}: verified {} crash boundaries", boundaries.len());
+    eprintln!(
+        "{scenario}: verified {replayed} of {} crash boundaries",
+        boundaries.len()
+    );
     boundaries
         .iter()
         .map(|label| label.split_whitespace().next().unwrap().to_owned())
@@ -906,7 +918,14 @@ fn campaign_child() {
     let Ok(scenario) = std::env::var("METEWAND_CAMPAIGN_SCENARIO") else {
         return;
     };
-    let covered = campaign(&scenario);
+    let shard = std::env::var("METEWAND_CAMPAIGN_SHARD").map_or(0, |value| {
+        value.parse::<usize>().expect("invalid shard index")
+    });
+    let shard_count = std::env::var("METEWAND_CAMPAIGN_SHARD_COUNT").map_or(1, |value| {
+        value.parse::<usize>().expect("invalid shard count")
+    });
+    assert!(shard < shard_count, "shard index must be below shard count");
+    let covered = campaign(&scenario, shard, shard_count);
     fs::write(
         std::env::var_os("METEWAND_CAMPAIGN_COVERAGE").unwrap(),
         serde_json::to_vec(&covered).unwrap(),

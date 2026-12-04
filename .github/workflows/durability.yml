@@ -14,27 +14,41 @@ env:
 
 jobs:
   crash-campaign:
-    name: Exhaustive crash campaign (${{ matrix.os }})
+    name: Exhaustive crash campaign (${{ matrix.os }}${{ matrix.os == 'windows-latest' && format(', shard {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 120 || 60 }}
+        shard: [0]
+        include:
+          - {os: windows-latest, shard: 1}
+          - {os: windows-latest, shard: 2}
+          - {os: windows-latest, shard: 3}
+          - {os: windows-latest, shard: 4}
+          - {os: windows-latest, shard: 5}
+          - {os: windows-latest, shard: 6}
+          - {os: windows-latest, shard: 7}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 180 || 60 }}
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - name: Exercise every durability boundary
+        env:
+          METEWAND_CAMPAIGN_SHARD: ${{ matrix.shard }}
+          METEWAND_CAMPAIGN_SHARD_COUNT: ${{ matrix.os == 'windows-latest' && 8 || 1 }}
         run: >-
           cargo test --test integration --locked
           runtime::run_store::fault_tests::every_durability_boundary_survives_process_death_and_resume
           -- --exact --ignored --nocapture
       - name: Exercise every cache collection boundary
+        if: matrix.shard == 0
         run: >-
           cargo test --test integration --locked
           runtime::artifact_store::maintenance::tests::collection_recovers_after_each_database_sync_rename_and_cleanup_boundary
           -- --exact --ignored --nocapture
       - name: Exercise every archive publication boundary
+        if: matrix.shard == 0
         run: >-
           cargo test --test integration --locked
           runtime::archive::tests::every_archive_publication_boundary_survives_process_death
