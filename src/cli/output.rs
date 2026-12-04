@@ -86,7 +86,7 @@ pub enum CommandResult {
 }
 
 impl CommandResult {
-    pub fn help(text: &'static str) -> Self {
+    pub fn help(text: String) -> Self {
         Self::Help(HelpResult {
             command: "help",
             usage: text,
@@ -511,7 +511,7 @@ fn render_explanation(explanation: &Explanation) -> String {
 #[derive(Debug, Serialize)]
 pub struct HelpResult {
     command: &'static str,
-    usage: &'static str,
+    usage: String,
 }
 
 #[derive(Debug, Serialize)]

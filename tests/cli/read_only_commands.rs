@@ -658,6 +658,7 @@ fn every_command_has_versioned_json_output() {
 
     for arguments in [
         vec!["--help", "--output", "json"],
+        vec!["help", "--output", "json"],
         vec!["--version", "--output", "json"],
         vec!["schema", "--output", "json"],
         vec!["schema", "manifest", "--output", "json"],
@@ -672,6 +673,33 @@ fn every_command_has_versioned_json_output() {
         assert_eq!(envelope["kind"], "result");
         assert!(envelope["data"]["command"].is_string());
     }
+}
+
+#[test]
+fn global_output_applies_to_nested_help_and_rejects_repeated_options() {
+    let directory = TempDir::new().unwrap();
+    let help = metewand(
+        directory.path(),
+        ["cache", "root", "add", "--help", "--output=json"],
+    );
+    assert!(help.status.success(), "{help:?}");
+    assert!(help.stderr.is_empty());
+    let help = machine_output(&help);
+    assert_eq!(help["schema_version"], 1);
+    assert_eq!(help["kind"], "result");
+    assert_eq!(help["data"]["command"], "help");
+    assert!(help["data"]["usage"].as_str().unwrap().contains("--root"));
+
+    let duplicate = metewand(
+        directory.path(),
+        ["--output", "json", "init", "--output", "jsonl"],
+    );
+    assert_eq!(duplicate.status.code(), Some(2), "{duplicate:?}");
+    let duplicate = machine_output(&duplicate);
+    assert_eq!(duplicate["schema_version"], 1);
+    assert_eq!(duplicate["kind"], "diagnostic");
+    assert_eq!(duplicate["data"]["code"], "duplicate_output_format");
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
 }
 
 #[test]

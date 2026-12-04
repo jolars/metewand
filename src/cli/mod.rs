@@ -1,4 +1,5 @@
 mod archive;
+mod args;
 mod authoring;
 mod bundling;
 mod cache;
@@ -17,13 +18,17 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     io::Write as _,
-    path::PathBuf,
     process::ExitCode,
 };
 
-use crate::core::planning::CandidateFilters;
+use clap::{
+    CommandFactory, Parser,
+    error::{ContextKind, ContextValue, ErrorKind},
+};
+
 use crate::core::public_schemas::{PUBLIC_SCHEMAS, PublicSchema};
 use crate::runtime::repository::check_repository;
+use args::{CheckArgs, Cli, Command, PlanArgs};
 
 use crate::cli::output::{
     CommandError, CommandResult, EXIT_SUCCESS, OutputFormat, render_diagnostic, write_result,
@@ -31,63 +36,10 @@ use crate::cli::output::{
 
 const DEFAULT_RUN_DIRECTORY: &str = ".metewand";
 
-const HELP: &str = "\
-Metewand reproducible benchmark runner
-
-Usage:
-  metewand [--output FORMAT] init [PATH] [--language python|r] [--empty] [--dry-run]
-  metewand [--output FORMAT] scaffold <component> NAME [OPTIONS]
-  metewand [--output FORMAT] schema [SCHEMA]
-  metewand [--output FORMAT] check [EXPERIMENT]... [--manifest PATH] [--experiment NAME] [--implementation NAME] [--dataset NAME] [--problem NAME] [--workers] [--runtime-config PATH]
-  metewand [--output FORMAT] plan [EXPERIMENT]... [--manifest PATH] [--experiment NAME] [--implementation NAME] [--dataset NAME] [--problem NAME] [--verbose]
-  metewand [--output FORMAT] lock [--manifest PATH] [--check]
-  metewand [--output FORMAT] run [EXPERIMENT]... [--manifest PATH] [--output-dir PATH] [--implementation NAME] [--dataset NAME] [--problem NAME] [--runtime-config PATH] [--locked] [--shared] [--verbose]
-  metewand [--output FORMAT] recover --output-dir PATH
-  metewand [--output FORMAT] status [--manifest PATH] [--output-dir PATH]
-  metewand [--output FORMAT] explain <id> [--manifest PATH] [--output-dir PATH]
-  metewand [--output FORMAT] export --output-dir PATH --destination PATH [--format json|jsonl|csv] [--require-complete]
-  metewand [--output FORMAT] cache <operation> --cache-dir PATH [OPTIONS]
-  metewand [--output FORMAT] bundle --destination PATH --base-image IMAGE [OPTIONS]
-  metewand [--output FORMAT] archive <operation> [OPTIONS]
-
-Commands:
-  init    Create a runnable benchmark without overwriting files.
-  scaffold Add one dataset, problem, or implementation without scientific defaults.
-  schema  List public schemas, or print one exact versioned document.
-  check   Validate a benchmark repository; optionally verify workers.
-  plan    Summarize the logical plan without side effects.
-  lock    Prepare or verify exact Nix environments and worker launches.
-  run     Execute trusted local workers and publish validated outcomes.
-  recover Settle expired attempts in an existing run without starting workers.
-  status  Inspect planned slots, durable attempts, and resumable state.
-  explain Explain a stable identity and its recorded relationships.
-  export  Export verified history or rebuild the disposable JSONL index.
-  cache   Initialize shared caches, verify objects, manage roots, or collect unused objects.
-  bundle  Generate a portable whole-benchmark Docker build context.
-  archive Create, verify, import, or restore portable result evidence.
-
-Options:
-  --output FORMAT  Write human, json, or jsonl output (default: human).
-  --manifest PATH  Use PATH instead of ./metewand.yaml.
-  --experiment NAME  Select a named comparison (repeatable; or use positional names).
-  --implementation NAME  Filter solver names in check, plan, or run (repeatable).
-  --dataset NAME  Filter dataset names in check, plan, or run (repeatable).
-  --problem NAME  Filter problem names in check, plan, or run (repeatable).
-  --runtime-config PATH  Select explicit local download-cache bindings (check or run).
-  --output-dir PATH  Select a run directory (run defaults to .metewand beside the manifest).
-  -h, --help       Print help.
-  -V, --version    Print the package version.
-";
-
-const CHECK_HELP: &str = "Usage: metewand [--output FORMAT] check [EXPERIMENT]... [--manifest PATH] [--experiment NAME] [--implementation NAME] [--dataset NAME] [--problem NAME] [--workers] [--runtime-config PATH]\n\nValidate the manifest, contracts, schemas, source bundles, and logical compatibility. Positional names and repeated --experiment flags select named comparisons in manifest order, overriding default-experiment. Without a selection or default, select every experiment. Filter that selection with exact --implementation, --dataset, and --problem names. Repeat a filter for a union of names; different filters intersect. Unknown names or filters matching no candidates are errors. Static checks validate the entire manifest. Optional --runtime-config validates a versioned local file of named provider download caches without creating directories. Relative cache paths resolve beside that file; no local configuration is discovered implicitly. With --workers, launch only workers needed by the selected candidates to verify declared capabilities and evaluate problem reference cases in temporary storage.\n";
-const PLAN_HELP: &str = "Usage: metewand [--output FORMAT] plan [EXPERIMENT]... [--manifest PATH] [--experiment NAME] [--implementation NAME] [--dataset NAME] [--problem NAME] [--verbose]\n\nSummarize the deterministic unresolved logical plan without downloads, builds, worker launches, or filesystem writes. Positional names and repeated --experiment flags select named comparisons in manifest order, overriding default-experiment. Without a selection or default, select every experiment. Filter that selection with exact --implementation, --dataset, and --problem names. Repeat a filter for a union of names; different filters intersect. Unknown names or filters matching no candidates are errors. Use --verbose for expanded identities, parameters, and slots. Use --output json or --output jsonl for the complete structured plan.\n";
-const SCHEMA_HELP: &str = "Usage: metewand [--output FORMAT] schema [SCHEMA]\n\nWithout SCHEMA, list the stable public schema names and identifiers.\n";
-
 pub fn main() -> ExitCode {
-    let raw_arguments = env::args_os().skip(1).collect::<Vec<_>>();
-    let output_format = output_format_hint(&raw_arguments);
-    let result =
-        extract_output_format(raw_arguments).and_then(|arguments| run(&arguments, output_format));
+    let arguments = env::args_os().skip(1).collect::<Vec<_>>();
+    let output_format = output_format_hint(&arguments);
+    let result = command_line(arguments).and_then(run);
 
     match result {
         Ok(result) => write_success(result, output_format),
@@ -264,155 +216,178 @@ fn write_failure(error: &CommandError, output_format: OutputFormat) -> ExitCode 
     ExitCode::from(error.exit_code)
 }
 
-fn output_format_hint(arguments: &[OsString]) -> OutputFormat {
-    let options_end = arguments
+// Help and parse errors can occur before Clap returns its global output option.
+fn output_values(arguments: &[OsString]) -> impl Iterator<Item = Option<&OsStr>> {
+    arguments
         .iter()
-        .position(|argument| argument == "--")
-        .unwrap_or(arguments.len());
-    arguments[..options_end]
-        .windows(2)
-        .filter(|pair| pair[0] == "--output")
-        .filter_map(|pair| pair[1].to_str().and_then(OutputFormat::parse))
-        .next_back()
+        .enumerate()
+        .take_while(|(_, argument)| *argument != "--")
+        .filter_map(|(index, argument)| {
+            if argument == "--output" {
+                Some(arguments.get(index + 1).map(OsString::as_os_str))
+            } else {
+                argument
+                    .to_str()
+                    .and_then(|argument| argument.strip_prefix("--output="))
+                    .map(|value| Some(OsStr::new(value)))
+            }
+        })
+}
+
+fn output_format_hint(arguments: &[OsString]) -> OutputFormat {
+    output_values(arguments)
+        .flatten()
+        .filter_map(|value| value.to_str().and_then(OutputFormat::parse))
+        .last()
         .unwrap_or(OutputFormat::Human)
 }
 
-fn extract_output_format(arguments: Vec<OsString>) -> Result<Vec<OsString>, CommandError> {
-    let mut command_arguments = Vec::with_capacity(arguments.len());
+fn command_line(arguments: Vec<OsString>) -> Result<Vec<OsString>, CommandError> {
+    // Keep --output global even for Clap's built-in help command, which
+    // otherwise parses options after `help` as subcommand names.
+    let mut command_line = vec![OsString::from("metewand")];
     let mut selected = None;
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
         if argument == "--" {
-            command_arguments.push(argument);
-            command_arguments.extend(arguments);
+            command_line.push(argument);
+            command_line.extend(arguments);
             break;
         }
-        if argument != "--output" {
-            command_arguments.push(argument);
+        let value = if argument == "--output" {
+            arguments.next().ok_or_else(|| {
+                CommandError::usage(
+                    "missing_output_format",
+                    "`--output` requires one of `human`, `json`, or `jsonl`.",
+                )
+            })?
+        } else if let Some(value) = argument
+            .to_str()
+            .and_then(|arg| arg.strip_prefix("--output="))
+        {
+            OsString::from(value)
+        } else {
+            command_line.push(argument);
             continue;
-        }
-        let value = arguments.next().ok_or_else(|| {
-            CommandError::usage(
-                "missing_output_format",
-                "`--output` requires one of `human`, `json`, or `jsonl`.",
-            )
-        })?;
+        };
         let value = value.to_str().ok_or_else(|| {
             CommandError::usage(
                 "invalid_output_format",
                 "the `--output` value is not valid UTF-8",
             )
         })?;
-        let format = OutputFormat::parse(value).ok_or_else(|| {
-            CommandError::usage(
+        if OutputFormat::parse(value).is_none() {
+            return Err(CommandError::usage(
                 "invalid_output_format",
                 format!("unknown output format `{value}`; expected `human`, `json`, or `jsonl`"),
-            )
-        })?;
-        if selected.replace(format).is_some() {
+            ));
+        }
+        if selected.replace(OsString::from(value)).is_some() {
             return Err(CommandError::usage(
                 "duplicate_output_format",
                 "`--output` may be supplied at most once",
             ));
         }
     }
-    Ok(command_arguments)
+    if let Some(value) = selected {
+        command_line.splice(1..1, [OsString::from("--output"), value]);
+    }
+    Ok(command_line)
 }
 
-fn run(arguments: &[OsString], output_format: OutputFormat) -> Result<CommandResult, CommandError> {
-    let Some(command) = arguments.first().and_then(|argument| argument.to_str()) else {
-        if arguments.is_empty() {
-            return Ok(CommandResult::help(HELP));
+fn run(command_line: Vec<OsString>) -> Result<CommandResult, CommandError> {
+    let cli = match Cli::try_parse_from(command_line) {
+        Ok(cli) => cli,
+        Err(error) if error.kind() == ErrorKind::DisplayHelp => {
+            return Ok(CommandResult::help(error.to_string()));
         }
-        return Err(CommandError::usage(
-            "invalid_command_name",
-            "command name is not valid UTF-8",
-        ));
+        Err(error) if error.kind() == ErrorKind::DisplayVersion => {
+            return Ok(CommandResult::version(env!("CARGO_PKG_VERSION")));
+        }
+        Err(error) => return Err(usage_error(&error)),
     };
 
-    match command {
-        "-h" | "--help" | "help" => {
-            no_arguments(&arguments[1..])?;
-            Ok(CommandResult::help(HELP))
-        }
-        "-V" | "--version" => {
-            no_arguments(&arguments[1..])?;
-            Ok(CommandResult::version(env!("CARGO_PKG_VERSION")))
-        }
-        "init" => authoring::init_command(&arguments[1..]),
-        "scaffold" => authoring::scaffold_command(&arguments[1..]),
-        "schema" => schema_command(&arguments[1..]),
-        "check" => check_command(&arguments[1..]),
-        "plan" => plan_command(&arguments[1..]),
-        "lock" => locking::command(&arguments[1..]),
-        "run" => execution::command(&arguments[1..], output_format),
-        "recover" => execution::recover_command(&arguments[1..]),
-        "status" => inspection::command("status", &arguments[1..]),
-        "explain" => inspection::command("explain", &arguments[1..]),
-        "export" => export::command(&arguments[1..]),
-        "cache" => cache::command(&arguments[1..]),
-        "archive" => archive::command(&arguments[1..]),
-        "bundle" => bundling::command(&arguments[1..]),
-        _ => Err(CommandError::usage(
-            "unknown_command",
-            format!("unknown command `{command}`"),
+    let output_format = OutputFormat::parse(&cli.output).expect("validated output format");
+    match cli.command {
+        None => Ok(CommandResult::help(
+            Cli::command().render_long_help().to_string(),
         )),
+        Some(Command::Init(args)) => authoring::init_command(args),
+        Some(Command::Scaffold(args)) => authoring::scaffold_command(args),
+        Some(Command::Schema { name }) => schema_command(name.as_deref()),
+        Some(Command::Check(args)) => check_command(args),
+        Some(Command::Plan(args)) => plan_command(args),
+        Some(Command::Lock(args)) => locking::command(args),
+        Some(Command::Run(args)) => execution::command(args, output_format),
+        Some(Command::Recover(args)) => execution::recover_command(&args.output_dir),
+        Some(Command::Status(args)) => inspection::command("status", args, None),
+        Some(Command::Explain {
+            id,
+            inspection: args,
+        }) => inspection::command("explain", args, Some(id)),
+        Some(Command::Export(args)) => export::command(args),
+        Some(Command::Cache { operation }) => cache::command(operation),
+        Some(Command::Archive { operation }) => archive::command(operation),
+        Some(Command::Bundle(args)) => bundling::command(args),
     }
 }
 
-fn schema_command(arguments: &[OsString]) -> Result<CommandResult, CommandError> {
-    match arguments {
-        [] => Ok(CommandResult::schema_list()),
-        [argument] if argument == "-h" || argument == "--help" => {
-            Ok(CommandResult::help(SCHEMA_HELP))
+fn usage_error(error: &clap::Error) -> CommandError {
+    let argument = match error.get(ContextKind::InvalidArg) {
+        Some(ContextValue::String(argument)) => argument.split_ascii_whitespace().next(),
+        Some(ContextValue::Strings(arguments)) if arguments.len() == 1 => {
+            arguments[0].split_ascii_whitespace().next()
         }
-        [argument] => {
-            let slug = argument.to_str().ok_or_else(|| {
-                CommandError::usage("invalid_schema_name", "schema name is not valid UTF-8")
-            })?;
-            PublicSchema::from_slug(slug)
-                .map(CommandResult::schema_document)
-                .ok_or_else(|| {
-                    let names = PUBLIC_SCHEMAS
-                        .iter()
-                        .map(|schema| schema.slug())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    CommandError::usage(
-                        "unknown_schema",
-                        format!("unknown public schema `{slug}`; expected one of {names}"),
-                    )
-                })
+        _ => None,
+    };
+    let code = match (error.kind(), argument) {
+        (ErrorKind::InvalidSubcommand, _) => "unknown_command",
+        (ErrorKind::InvalidValue | ErrorKind::ValueValidation, Some("[EXPERIMENT]...")) => {
+            "invalid_experiment_name"
         }
-        _ => Err(CommandError::usage(
-            "unexpected_argument",
-            "`metewand schema` accepts at most one schema name",
-        )),
-    }
+        (ErrorKind::InvalidValue | ErrorKind::ValueValidation, Some("[PATH]")) => {
+            "invalid_init_path"
+        }
+        (
+            ErrorKind::InvalidValue | ErrorKind::ValueValidation,
+            Some("--implementation" | "--dataset" | "--problem"),
+        ) => "missing_filter_name",
+        (ErrorKind::InvalidValue | ErrorKind::ValueValidation, Some("--experiment")) => {
+            "missing_experiment_name"
+        }
+        (ErrorKind::InvalidValue | ErrorKind::ValueValidation, Some("--max-attempts")) => {
+            "invalid_max_attempts"
+        }
+        (ErrorKind::ArgumentConflict, Some("--verbose")) => "duplicate_verbose_flag",
+        _ => "unexpected_argument",
+    };
+    let message = error.to_string();
+    let message = message.trim_end();
+    CommandError::usage(code, message.strip_prefix("error: ").unwrap_or(message))
 }
 
-fn check_command(arguments: &[OsString]) -> Result<CommandResult, CommandError> {
-    if arguments == ["-h"] || arguments == ["--help"] {
-        return Ok(CommandResult::help(CHECK_HELP));
-    }
-    let (arguments, runtime) = runtime_config::arguments(arguments)?;
-    let workers = arguments
-        .iter()
-        .filter(|argument| *argument == "--workers")
-        .count();
-    if workers > 1 {
-        return Err(CommandError::usage(
-            "duplicate_workers_flag",
-            "`--workers` may be supplied once",
-        ));
-    }
-    let remaining = arguments
-        .iter()
-        .filter(|argument| *argument != "--workers")
-        .cloned()
-        .collect::<Vec<_>>();
-    let (remaining, experiments, filters) = experiment_arguments(&remaining)?;
-    let manifest = manifest_argument(&remaining)?;
+fn schema_command(name: Option<&str>) -> Result<CommandResult, CommandError> {
+    let Some(name) = name else {
+        return Ok(CommandResult::schema_list());
+    };
+    PublicSchema::from_slug(name)
+        .map(CommandResult::schema_document)
+        .ok_or_else(|| {
+            let names = PUBLIC_SCHEMAS
+                .iter()
+                .map(|schema| schema.slug())
+                .collect::<Vec<_>>()
+                .join(", ");
+            CommandError::usage(
+                "unknown_schema",
+                format!("unknown public schema `{name}`; expected one of {names}"),
+            )
+        })
+}
+
+fn check_command(args: CheckArgs) -> Result<CommandResult, CommandError> {
+    let runtime = runtime_config::load(args.runtime_config.as_deref())?;
+    let (manifest, experiments, filters) = args.selection.into_selection();
     let repository =
         check_repository(&manifest).map_err(|error| CommandError::repository("check", &error))?;
     crate::runtime::runtime_config::validate_runtime_config(&repository, &runtime)
@@ -421,7 +396,7 @@ fn check_command(arguments: &[OsString]) -> Result<CommandResult, CommandError> 
     let plan = repository
         .selected_logical_plan(&experiments, &filters)
         .map_err(|error| selected_plan_error("check", error))?;
-    if workers == 1 {
+    if args.workers {
         #[cfg(any(unix, windows))]
         {
             let report = crate::runtime::run::check_repository_workers_with_runtime(
@@ -441,43 +416,14 @@ fn check_command(arguments: &[OsString]) -> Result<CommandResult, CommandError> 
     Ok(result)
 }
 
-fn plan_command(arguments: &[OsString]) -> Result<CommandResult, CommandError> {
-    if arguments == ["-h"] || arguments == ["--help"] {
-        return Ok(CommandResult::help(PLAN_HELP));
-    }
-    let mut remaining = Vec::new();
-    let mut verbose = false;
-    let mut arguments = arguments.iter();
-    while let Some(argument) = arguments.next() {
-        if argument == "--verbose" {
-            if verbose {
-                return Err(CommandError::usage(
-                    "duplicate_verbose_flag",
-                    "`--verbose` may be supplied once",
-                ));
-            }
-            verbose = true;
-        } else {
-            remaining.push(argument.clone());
-            if matches!(
-                argument.to_str(),
-                Some(
-                    "--manifest" | "--experiment" | "--implementation" | "--dataset" | "--problem"
-                )
-            ) && let Some(value) = arguments.next()
-            {
-                remaining.push(value.clone());
-            }
-        }
-    }
-    let (remaining, experiments, filters) = experiment_arguments(&remaining)?;
-    let manifest = manifest_argument(&remaining)?;
+fn plan_command(args: PlanArgs) -> Result<CommandResult, CommandError> {
+    let (manifest, experiments, filters) = args.selection.into_selection();
     let repository =
         check_repository(&manifest).map_err(|error| CommandError::repository("plan", &error))?;
     let plan = repository
         .selected_logical_plan(&experiments, &filters)
         .map_err(|error| selected_plan_error("plan", error))?;
-    Ok(CommandResult::plan(&repository, &plan, verbose))
+    Ok(CommandResult::plan(&repository, &plan, args.verbose))
 }
 
 fn selected_plan_error(
@@ -493,125 +439,5 @@ fn selected_plan_error(
             CommandError::usage("invalid_candidate_selection", message)
         }
         SelectedPlanError::Planning(error) => CommandError::planning(command, &error),
-    }
-}
-
-fn experiment_arguments(
-    arguments: &[OsString],
-) -> Result<(Vec<OsString>, Vec<String>, CandidateFilters), CommandError> {
-    let mut remaining = Vec::new();
-    let mut experiments = Vec::new();
-    let mut filters = CandidateFilters::default();
-    let mut arguments = arguments.iter();
-    while let Some(argument) = arguments.next() {
-        if argument == "--experiment" {
-            let name = arguments
-                .next()
-                .and_then(|name| name.to_str())
-                .filter(|name| !name.is_empty())
-                .ok_or_else(|| {
-                    CommandError::usage(
-                        "missing_experiment_name",
-                        "--experiment requires a nonempty name",
-                    )
-                })?;
-            experiments.push(name.to_owned());
-        } else if let Some(names) = candidate_filter_values(argument, &mut filters) {
-            names.push(candidate_filter_name(argument, arguments.next())?);
-        } else if argument == "--manifest" {
-            remaining.push(argument.clone());
-            remaining.extend(arguments.next().cloned());
-        } else if let Some(name) = positional_experiment(argument)? {
-            experiments.push(name);
-        } else {
-            remaining.push(argument.clone());
-        }
-    }
-    Ok((remaining, experiments, filters))
-}
-
-fn candidate_filter_values<'a>(
-    argument: &OsStr,
-    filters: &'a mut CandidateFilters,
-) -> Option<&'a mut Vec<String>> {
-    match argument.to_str()? {
-        "--dataset" => Some(&mut filters.datasets),
-        "--problem" => Some(&mut filters.problems),
-        "--implementation" => Some(&mut filters.implementations),
-        _ => None,
-    }
-}
-
-fn candidate_filter_name(
-    argument: &OsStr,
-    value: Option<&OsString>,
-) -> Result<String, CommandError> {
-    value
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.is_empty() && !value.starts_with('-'))
-        .map(str::to_owned)
-        .ok_or_else(|| {
-            CommandError::usage(
-                "missing_filter_name",
-                format!("{} requires a nonempty name", argument.to_string_lossy()),
-            )
-        })
-}
-
-fn positional_experiment(argument: &OsStr) -> Result<Option<String>, CommandError> {
-    if argument.as_encoded_bytes().starts_with(b"-") {
-        return Ok(None);
-    }
-    let name = argument
-        .to_str()
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| {
-            CommandError::usage(
-                "invalid_experiment_name",
-                "experiment names must be nonempty UTF-8 strings",
-            )
-        })?;
-    Ok(Some(name.to_owned()))
-}
-
-fn manifest_argument(arguments: &[OsString]) -> Result<PathBuf, CommandError> {
-    match arguments {
-        [] => Ok(PathBuf::from("metewand.yaml")),
-        [flag, path] if flag == "--manifest" => {
-            if path.is_empty() {
-                Err(CommandError::usage(
-                    "empty_manifest_path",
-                    "`--manifest` requires a nonempty path",
-                ))
-            } else {
-                Ok(PathBuf::from(path))
-            }
-        }
-        [flag] if flag == "--manifest" => Err(CommandError::usage(
-            "missing_manifest_path",
-            "`--manifest` requires a path argument",
-        )),
-        [argument] => Err(CommandError::usage(
-            "unexpected_argument",
-            format!(
-                "unexpected argument `{}`; use `--manifest PATH` to select a manifest",
-                argument.to_string_lossy()
-            ),
-        )),
-        _ => Err(CommandError::usage(
-            "unexpected_argument",
-            "expected no arguments or exactly `--manifest PATH`",
-        )),
-    }
-}
-
-fn no_arguments(arguments: &[OsString]) -> Result<(), CommandError> {
-    if arguments.is_empty() {
-        Ok(())
-    } else {
-        Err(CommandError::usage(
-            "unexpected_argument",
-            "this option accepts no arguments",
-        ))
     }
 }

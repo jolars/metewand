@@ -42,6 +42,7 @@ debug = "line-tables-only"
 opt-level = 3
 
 [dependencies]
+clap = { version = "4.5", features = ["derive"] }
 flate2 = "1.1"
 fluent-uri = "0.4.1"
 getrandom = "0.4"
