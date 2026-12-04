@@ -1,4 +1,4 @@
-use std::{path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 use serde_json::Value;
 
@@ -29,4 +29,40 @@ fn package_has_one_binary_and_no_library_target() {
             .iter()
             .all(|kind| !matches!(kind.as_str(), Some("lib" | "rlib" | "cdylib" | "dylib")))
     }));
+}
+
+#[test]
+fn build_generates_shell_completions() {
+    let completions = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/completions");
+    for (filename, excerpt) in [
+        ("metewand.bash", "--max-attempts"),
+        ("metewand.elv", "restore"),
+        ("metewand.fish", "-l cache-dir"),
+        ("_metewand.ps1", "Register-ArgumentCompleter"),
+        ("_metewand", "#compdef metewand"),
+    ] {
+        let text = fs::read_to_string(completions.join(filename)).unwrap();
+        assert!(text.contains(excerpt), "{filename}: missing {excerpt}");
+    }
+}
+
+#[test]
+fn build_generates_manpages() {
+    let man = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/man");
+    let main = fs::read_to_string(man.join("metewand.1")).unwrap();
+    assert!(main.contains(r"metewand\-archive(1)"));
+    let nested = fs::read_to_string(man.join("metewand-cache-root-add.1")).unwrap();
+    assert!(nested.contains(r"\fBmetewand cache root add\fR [OPTIONS] \-\-cache\-dir <PATH>"));
+    assert!(!man.join("metewand-generate.1").exists());
+    assert!(!man.join("metewand-help.1").exists());
+}
+
+#[test]
+fn documentation_generation_is_not_a_command() {
+    let output = Command::new(env!("CARGO_BIN_EXE_metewand"))
+        .arg("generate")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand 'generate'"));
 }

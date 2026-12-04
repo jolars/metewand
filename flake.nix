@@ -48,21 +48,17 @@
               "integration"
             ];
             checkFlags = [
-              "shell_completions_use_the_command_tree"
-              "manpage_generation_publishes_all_pages"
+              "build_generates_shell_completions"
+              "build_generates_manpages"
             ];
 
             postInstall = ''
-              "$out/bin/metewand" generate completions bash > metewand.bash
-              "$out/bin/metewand" generate completions fish > metewand.fish
-              "$out/bin/metewand" generate completions zsh > _metewand
               installShellCompletion --cmd metewand \
-                --bash metewand.bash \
-                --fish metewand.fish \
-                --zsh _metewand
+                --bash target/completions/metewand.bash \
+                --fish target/completions/metewand.fish \
+                --zsh target/completions/_metewand
 
-              "$out/bin/metewand" generate manpages --output-dir man
-              installManPage man/*.1
+              installManPage target/man/*.1
             '';
 
             meta = {

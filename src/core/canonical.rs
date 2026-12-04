@@ -14,8 +14,8 @@ use serde::{
 use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
-/// Largest integer that Metewand accepts in either direction.
-pub const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
+mod limits;
+pub use limits::MAX_SAFE_INTEGER;
 
 const MAX_SAFE_INTEGER_I64: i64 = MAX_SAFE_INTEGER as i64;
 

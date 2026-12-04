@@ -3,7 +3,6 @@ mod args;
 mod authoring;
 mod bundling;
 mod cache;
-mod documentation;
 mod execution;
 mod export;
 mod inspection;
@@ -19,6 +18,7 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     io::Write as _,
+    path::PathBuf,
     process::ExitCode,
 };
 
@@ -27,9 +27,13 @@ use clap::{
     error::{ContextKind, ContextValue, ErrorKind},
 };
 
-use crate::core::public_schemas::{PUBLIC_SCHEMAS, PublicSchema};
+use crate::core::{
+    canonical::MAX_SAFE_INTEGER,
+    planning::CandidateFilters,
+    public_schemas::{PUBLIC_SCHEMAS, PublicSchema},
+};
 use crate::runtime::repository::check_repository;
-use args::{CheckArgs, Cli, Command, PlanArgs};
+use args::{CheckArgs, Cli, Command, PlanArgs, SelectionArgs};
 
 use crate::cli::output::{
     CommandError, CommandResult, EXIT_SUCCESS, OutputFormat, render_diagnostic, write_result,
@@ -330,10 +334,6 @@ fn run(command_line: Vec<OsString>) -> Result<CommandResult, CommandError> {
         Some(Command::Cache { operation }) => cache::command(operation),
         Some(Command::Archive { operation }) => archive::command(operation),
         Some(Command::Bundle(args)) => bundling::command(args),
-        Some(Command::Generate { artifact }) => match artifact {
-            args::GenerateCommand::Completions { shell } => documentation::completions(shell),
-            args::GenerateCommand::Manpages { output_dir } => documentation::manpages(&output_dir),
-        },
     }
 }
 
@@ -388,6 +388,19 @@ fn schema_command(name: Option<&str>) -> Result<CommandResult, CommandError> {
                 format!("unknown public schema `{name}`; expected one of {names}"),
             )
         })
+}
+
+impl SelectionArgs {
+    fn into_selection(self) -> (PathBuf, Vec<String>, CandidateFilters) {
+        let mut experiments = self.positional_experiments;
+        experiments.extend(self.experiment);
+        let filters = CandidateFilters {
+            implementations: self.implementation,
+            datasets: self.dataset,
+            problems: self.problem,
+        };
+        (self.manifest, experiments, filters)
+    }
 }
 
 fn check_command(args: CheckArgs) -> Result<CommandResult, CommandError> {

@@ -16,6 +16,7 @@ targets = [
     "x86_64-pc-windows-msvc",
 ]
 install-path = "CARGO_HOME"
+include = ["target/man", "target/completions"]
 hosting = "github"
 # Versionary owns release notes and creates the draft before artifacts are ready.
 create-release = false

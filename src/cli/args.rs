@@ -1,9 +1,8 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueHint, builder::NonEmptyStringValueParser};
-use clap_complete::Shell;
 
-use crate::core::{canonical::MAX_SAFE_INTEGER, planning::CandidateFilters};
+use super::MAX_SAFE_INTEGER;
 
 #[derive(Parser)]
 #[command(
@@ -84,27 +83,6 @@ pub(super) enum Command {
         #[command(subcommand)]
         operation: ArchiveCommand,
     },
-    /// Generate shell completions or manual pages.
-    Generate {
-        #[command(subcommand)]
-        artifact: GenerateCommand,
-    },
-}
-
-#[derive(Subcommand)]
-pub(super) enum GenerateCommand {
-    /// Print a shell completion script.
-    Completions {
-        /// Shell to generate completions for.
-        #[arg(value_enum)]
-        shell: Shell,
-    },
-    /// Write section 1 manual pages for the CLI and its subcommands.
-    Manpages {
-        /// New directory for the manual pages. Its parent must exist.
-        #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-        output_dir: PathBuf,
-    },
 }
 
 #[derive(Args)]
@@ -177,19 +155,6 @@ fn filter_name(name: &str) -> Result<String, &'static str> {
         Err("expected a nonempty filter name")
     } else {
         Ok(name.to_owned())
-    }
-}
-
-impl SelectionArgs {
-    pub fn into_selection(self) -> (PathBuf, Vec<String>, CandidateFilters) {
-        let mut experiments = self.positional_experiments;
-        experiments.extend(self.experiment);
-        let filters = CandidateFilters {
-            implementations: self.implementation,
-            datasets: self.dataset,
-            problems: self.problem,
-        };
-        (self.manifest, experiments, filters)
     }
 }
 

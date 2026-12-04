@@ -101,41 +101,44 @@ repository's development tools.
 
 ### Command manuals and shell completions
 
-On systems with `man`, generate the manual pages into a new directory and open
-the main reference or a page for a specific command.
+Download and extract a platform archive from
+[GitHub Releases](https://github.com/jolars/metewand/releases) to get the
+`man/` and `completions/` directories. From a source checkout, `cargo build
+--locked` writes these directories under `target/`.
+
+From the extracted archive or the `target/` directory, open the main manual
+page or a page for a specific command:
 
 ```sh
-metewand generate manpages --output-dir ./man
 man ./man/metewand.1
 man ./man/metewand-cache-root-add.1
 ```
 
-To enable completions in your current shell, run one of these commands. To load
-them every time, add the same commands to your shell's startup file.
+Load the completion script for your shell from the same directory:
 
 ::: code-group
 
 ```bash [Bash]
-source <(metewand generate completions bash)
+source ./completions/metewand.bash
 ```
 
 ```zsh [Zsh]
 autoload -Uz compinit
 compinit
-source <(metewand generate completions zsh)
+source ./completions/_metewand
 ```
 
 ```fish [Fish]
-metewand generate completions fish | source
+source ./completions/metewand.fish
 ```
 
 ```powershell [PowerShell]
-& ([scriptblock]::Create((metewand generate completions powershell | Out-String)))
+. ./completions/_metewand.ps1
 ```
 
 :::
 
-Use `metewand generate completions elvish` to print the Elvish script.
+The `completions/` directory also contains `metewand.elv` for Elvish.
 
 ## Run an existing benchmark
 
