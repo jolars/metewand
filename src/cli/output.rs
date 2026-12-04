@@ -66,7 +66,8 @@ pub enum CommandResult {
     Scaffold(ScaffoldReport),
     Help(HelpResult),
     Version(VersionResult),
-    GeneratedDocument(GeneratedDocument),
+    Completions(CompletionsResult),
+    Manpages(ManpagesResult),
     SchemaList(SchemaListResult),
     SchemaDocument(SchemaDocumentResult),
     Check(CheckResult),
@@ -209,7 +210,12 @@ impl CommandResult {
             }
             Self::Help(result) => result.usage.to_owned(),
             Self::Version(result) => format!("metewand {}\n", result.version),
-            Self::GeneratedDocument(result) => return output.write_all(result.text.as_bytes()),
+            Self::Completions(result) => return output.write_all(result.text.as_bytes()),
+            Self::Manpages(result) => format!(
+                "Wrote {} manual pages to {}\n",
+                result.filenames.len(),
+                result.output_directory
+            ),
             Self::SchemaList(result) => result.render_human(),
             Self::SchemaDocument(result) => result.source.to_owned(),
             Self::Check(result) => result.render_human(),
@@ -369,7 +375,8 @@ impl Serialize for CommandResult {
             Self::Scaffold(result) => result.serialize(serializer),
             Self::Help(result) => result.serialize(serializer),
             Self::Version(result) => result.serialize(serializer),
-            Self::GeneratedDocument(result) => result.serialize(serializer),
+            Self::Completions(result) => result.serialize(serializer),
+            Self::Manpages(result) => result.serialize(serializer),
             Self::SchemaList(result) => result.serialize(serializer),
             Self::SchemaDocument(result) => result.serialize(serializer),
             Self::Check(result) => result.serialize(serializer),
@@ -524,10 +531,17 @@ pub struct VersionResult {
 }
 
 #[derive(Debug, Serialize)]
-pub struct GeneratedDocument {
+pub struct CompletionsResult {
     pub command: &'static str,
     pub filename: String,
     pub text: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ManpagesResult {
+    pub(super) command: &'static str,
+    pub(super) output_directory: String,
+    pub(super) filenames: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

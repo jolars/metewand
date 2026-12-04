@@ -676,37 +676,16 @@ fn every_command_has_versioned_json_output() {
 }
 
 #[test]
-fn cli_documentation_uses_the_command_tree_and_writes_only_to_stdout() {
+fn shell_completions_use_the_command_tree_and_write_only_to_stdout() {
     let directory = TempDir::new().unwrap();
-    for (arguments, filename, excerpt) in [
-        (&["man"][..], "metewand.1", "metewand\\-archive(1)"),
-        (
-            &["man", "cache", "root", "add"][..],
-            "metewand-cache-root-add.1",
-            "\\fBmetewand cache root add\\fR [OPTIONS] \\-\\-cache\\-dir <PATH>",
-        ),
-        (
-            &["completions", "bash"][..],
-            "metewand.bash",
-            "--max-attempts",
-        ),
-        (&["completions", "elvish"][..], "metewand.elv", "restore"),
-        (
-            &["completions", "fish"][..],
-            "metewand.fish",
-            "-l cache-dir",
-        ),
-        (
-            &["completions", "powershell"][..],
-            "_metewand.ps1",
-            "Register-ArgumentCompleter",
-        ),
-        (
-            &["completions", "zsh"][..],
-            "_metewand",
-            "#compdef metewand",
-        ),
+    for (shell, filename, excerpt) in [
+        ("bash", "metewand.bash", "--max-attempts"),
+        ("elvish", "metewand.elv", "restore"),
+        ("fish", "metewand.fish", "-l cache-dir"),
+        ("powershell", "_metewand.ps1", "Register-ArgumentCompleter"),
+        ("zsh", "_metewand", "#compdef metewand"),
     ] {
+        let arguments = ["generate", "completions", shell];
         let output = metewand(directory.path(), arguments);
         assert!(
             output.status.success(),
@@ -719,28 +698,67 @@ fn cli_documentation_uses_the_command_tree_and_writes_only_to_stdout() {
 
         let json = metewand(
             directory.path(),
-            arguments.iter().copied().chain(["--output", "jsonl"]),
+            arguments.into_iter().chain(["--output", "jsonl"]),
         );
         assert!(json.status.success(), "{arguments:?}: {}", stderr(&json));
         assert!(json.stderr.is_empty());
         let expected = serde_json::json!({
             "schema_version": 1,
             "kind": "result",
-            "data": {"command": arguments[0], "filename": filename, "text": text}
+            "data": {"command": "completions", "filename": filename, "text": text}
         });
         assert_eq!(machine_output(&json), expected);
         assert_eq!(json.stdout.iter().filter(|&&byte| byte == b'\n').count(), 1);
     }
 
-    for arguments in [
-        &["man", "cache", "add"][..],
-        &["completions", "unknown"][..],
-    ] {
-        let output = metewand(directory.path(), arguments);
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
-        assert!(output.stdout.is_empty());
-    }
+    let output = metewand(directory.path(), ["generate", "completions", "unknown"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty());
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn manpage_generation_publishes_all_pages_without_overwriting() {
+    let directory = TempDir::new().unwrap();
+    let arguments = ["generate", "manpages", "--output-dir", "man"];
+    let output = metewand(
+        directory.path(),
+        arguments.into_iter().chain(["--output", "json"]),
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(output.stderr.is_empty());
+
+    let pages = directory.path().join("man");
+    let mut filenames = fs::read_dir(&pages)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    filenames.sort();
+    let expected = serde_json::json!({
+        "schema_version": 1,
+        "kind": "result",
+        "data": {"command": "manpages", "output_directory": "man", "filenames": filenames}
+    });
+    assert_eq!(machine_output(&output), expected);
+
+    let main = fs::read_to_string(pages.join("metewand.1")).unwrap();
+    assert!(main.contains(r"metewand\-archive(1)"));
+    let nested = pages.join("metewand-cache-root-add.1");
+    assert!(
+        fs::read_to_string(&nested)
+            .unwrap()
+            .contains(r"\fBmetewand cache root add\fR [OPTIONS] \-\-cache\-dir <PATH>")
+    );
+    assert!(pages.join("metewand-generate-completions.1").is_file());
+    assert!(pages.join("metewand-generate-manpages.1").is_file());
+    assert!(!pages.join("metewand-man.1").exists());
+
+    fs::write(&nested, "existing page").unwrap();
+    let repeat = metewand(directory.path(), arguments);
+    assert!(!repeat.status.success(), "{repeat:?}");
+    assert!(repeat.stdout.is_empty());
+    assert_eq!(fs::read_to_string(nested).unwrap(), "existing page");
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
 }
 
 #[test]

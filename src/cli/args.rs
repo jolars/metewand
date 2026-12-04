@@ -84,17 +84,26 @@ pub(super) enum Command {
         #[command(subcommand)]
         operation: ArchiveCommand,
     },
+    /// Generate shell completions or manual pages.
+    Generate {
+        #[command(subcommand)]
+        artifact: GenerateCommand,
+    },
+}
+
+#[derive(Subcommand)]
+pub(super) enum GenerateCommand {
     /// Print a shell completion script.
     Completions {
         /// Shell to generate completions for.
         #[arg(value_enum)]
         shell: Shell,
     },
-    /// Print a section 1 manual page in roff format.
-    Man {
-        /// Subcommand path, such as cache root add. Omit for the main manual page.
-        #[arg(value_name = "COMMAND")]
-        command: Vec<String>,
+    /// Write section 1 manual pages for the CLI and its subcommands.
+    Manpages {
+        /// New directory for the manual pages. Its parent must exist.
+        #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+        output_dir: PathBuf,
     },
 }
 

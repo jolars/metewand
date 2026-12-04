@@ -23,7 +23,7 @@
           "kind": { "const": "result" },
           "data": {
             "type": "object",
-            "properties": { "command": { "enum": ["completions", "man"] } },
+            "properties": { "command": { "const": "completions" } },
             "required": ["command"]
           }
         }
@@ -33,11 +33,42 @@
           "data": {
             "type": "object",
             "properties": {
-              "command": { "enum": ["completions", "man"] },
+              "command": { "const": "completions" },
               "filename": { "type": "string", "minLength": 1 },
               "text": { "type": "string", "minLength": 1 }
             },
             "required": ["command", "filename", "text"],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": { "const": "result" },
+          "data": {
+            "type": "object",
+            "properties": { "command": { "const": "manpages" } },
+            "required": ["command"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "command": { "const": "manpages" },
+              "output_directory": { "type": "string", "minLength": 1 },
+              "filenames": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "\\.1$" }
+              }
+            },
+            "required": ["command", "output_directory", "filenames"],
             "additionalProperties": false
           }
         }

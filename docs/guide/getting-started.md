@@ -83,14 +83,13 @@ repository's development tools.
 
 ### Command manuals and shell completions
 
-On systems with `man`, save and open the main reference or a page for a specific
-command. For a nested command, pass each command name as a separate argument.
+On systems with `man`, generate the manual pages into a new directory and open
+the main reference or a page for a specific command.
 
 ```sh
-metewand man > metewand.1
-man ./metewand.1
-metewand man cache root add > metewand-cache-root-add.1
-man ./metewand-cache-root-add.1
+metewand generate manpages --output-dir ./man
+man ./man/metewand.1
+man ./man/metewand-cache-root-add.1
 ```
 
 To enable completions in your current shell, run one of these commands. To load
@@ -99,26 +98,26 @@ them every time, add the same commands to your shell's startup file.
 ::: code-group
 
 ```bash [Bash]
-source <(metewand completions bash)
+source <(metewand generate completions bash)
 ```
 
 ```zsh [Zsh]
 autoload -Uz compinit
 compinit
-source <(metewand completions zsh)
+source <(metewand generate completions zsh)
 ```
 
 ```fish [Fish]
-metewand completions fish | source
+metewand generate completions fish | source
 ```
 
 ```powershell [PowerShell]
-& ([scriptblock]::Create((metewand completions powershell | Out-String)))
+& ([scriptblock]::Create((metewand generate completions powershell | Out-String)))
 ```
 
 :::
 
-Use `metewand completions elvish` to print the Elvish script.
+Use `metewand generate completions elvish` to print the Elvish script.
 
 ## Run an existing benchmark
 
