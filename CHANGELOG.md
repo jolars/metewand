@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.12.0](https://github.com/jolars/metewand/compare/v0.11.0...v0.12.0) (2026-12-04)
+
+### Features
+
+- support native Windows ARM64 ([`6ba7638`](https://github.com/jolars/metewand/commit/6ba76387f905cc381d400b94a6a2e4b0325450b0))
+
+### Bug Fixes
+
+- **runtime:** keep shared attempts live during worker execution ([`94ea482`](https://github.com/jolars/metewand/commit/94ea4821d260009949ddd6dc570ffdb7946dc4e3))
+- **runtime:** tolerate shared run publication stalls ([`54110fa`](https://github.com/jolars/metewand/commit/54110fa3d444b0a7bf68b6ab8c8eaeb45b7fb4d0))
+
 ## [0.11.0](https://github.com/jolars/metewand/compare/v0.10.0...v0.11.0) (2026-11-26)
 
 ### Features
