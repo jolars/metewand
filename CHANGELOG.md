@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.0](https://github.com/jolars/metewand/compare/v0.12.0...v0.13.0) (2026-12-04)
+
+### Features
+
+- **cli:** ship manuals and completions as build artifacts ([`15725af`](https://github.com/jolars/metewand/commit/15725afc3839e7ccf8a01d05a23491e6a9b9e4d9))
+- **nix:** package the CLI as a flake ([`cc78f2a`](https://github.com/jolars/metewand/commit/cc78f2ae55bb09397a740c8e79ffff41cc1fecae))
+- **cli:** group documentation under `generate` ([`1ba9d35`](https://github.com/jolars/metewand/commit/1ba9d35818b2edd213a9169edc3ff53e2ad0007a))
+- **cli:** add manpages and shell completions ([`e47a839`](https://github.com/jolars/metewand/commit/e47a8398f18933c377b76b37c27b5b3b3f8b3e02))
+
 ## [0.12.0](https://github.com/jolars/metewand/compare/v0.11.0...v0.12.0) (2026-12-04)
 
 ### Features
