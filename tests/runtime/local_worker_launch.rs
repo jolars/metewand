@@ -53,6 +53,9 @@ fn fixture_worker() {
     environment.remove(PROTOCOL_WRITE_FD_ENV);
     environment.remove("METEWAND_PROTOCOL_READ_HANDLE");
     environment.remove("METEWAND_PROTOCOL_WRITE_HANDLE");
+    // macOS can populate this locale variable inside the child process.
+    #[cfg(target_os = "macos")]
+    environment.remove("__CF_USER_TEXT_ENCODING");
     File::create("created-file").unwrap();
     fs::create_dir("created-directory").unwrap();
     serde_json::to_writer(
