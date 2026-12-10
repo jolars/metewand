@@ -136,6 +136,7 @@ struct KeyOrigin {
 
 enum NodeValue {
     Scalar(Value),
+    OversizedInteger,
     Sequence(Vec<Node>),
     Mapping(BTreeMap<String, (KeyOrigin, Node)>),
 }
@@ -167,12 +168,13 @@ impl Node {
                     value.collect_spans(path, lines, &format!("{pointer}/{index}"), spans);
                 }
             }
-            NodeValue::Scalar(_) => {}
+            NodeValue::Scalar(_) | NodeValue::OversizedInteger => {}
         }
     }
 
     fn normalize_integer_fallbacks(&mut self, source: &str) -> Option<Location> {
         match &mut self.0.value {
+            NodeValue::OversizedInteger => Some(self.0.referenced),
             NodeValue::Scalar(Value::String(value))
                 if !self.1 && plain_integer_source(source, self.0.defined, value) =>
             {
@@ -203,6 +205,9 @@ impl Node {
     fn to_json(&self) -> Value {
         match &self.0.value {
             NodeValue::Scalar(value) => value.clone(),
+            NodeValue::OversizedInteger => {
+                unreachable!("oversized YAML integers are rejected before JSON conversion")
+            }
             NodeValue::Sequence(values) => Value::Array(values.iter().map(Self::to_json).collect()),
             NodeValue::Mapping(values) => Value::Object(
                 values
@@ -305,6 +310,16 @@ impl<'de> Visitor<'de> for NodeVisitor {
 
     fn visit_u64<E: de::Error>(self, value: u64) -> Result<Self::Value, E> {
         canonical_number(value.into())
+    }
+
+    // serde-saphyr uses 128-bit visitors for integers outside the 64-bit range.
+    // Defer rejection until the node has its alias or merge reference span.
+    fn visit_i128<E: de::Error>(self, _value: i128) -> Result<Self::Value, E> {
+        Ok(NodeValue::OversizedInteger)
+    }
+
+    fn visit_u128<E: de::Error>(self, _value: u128) -> Result<Self::Value, E> {
+        Ok(NodeValue::OversizedInteger)
     }
 
     fn visit_f64<E: de::Error>(self, value: f64) -> Result<Self::Value, E> {

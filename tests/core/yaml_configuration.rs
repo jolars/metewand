@@ -197,21 +197,25 @@ fn yaml_preserves_explicit_numeric_strings_and_non_numeric_plain_strings() {
 
 #[test]
 fn yaml_numeric_fallback_errors_use_alias_and_merge_reference_locations() {
-    for (values, line) in [
-        (
-            "      z_anchor: &overflow 0x10000000000000000\n      a_alias: *overflow\n",
-            8,
-        ),
-        (
-            "      z_anchor: &overflow {value: 0x10000000000000000}\n      a_merged:\n        <<: *overflow\n",
-            9,
-        ),
-    ] {
-        let source = format!(
-            "version: 1\nname: yaml\nproblems:\n  example:\n    contract: problem.yaml\n    parameter-defaults:\n{values}    evaluator: {{runner: command, program: evaluator, environment: local}}\n"
-        );
-        let error = parse_manifest(Path::new("metewand.yaml"), &source).unwrap_err();
-        assert_eq!(error.source_span().unwrap().line, line);
+    for value in ["0x10000000000000000", "-0x10000000000000000"] {
+        for (values, line) in [
+            (
+                format!("      z_anchor: &overflow {value}\n      a_alias: *overflow\n"),
+                8,
+            ),
+            (
+                format!(
+                    "      z_anchor: &overflow {{value: {value}}}\n      a_merged:\n        <<: *overflow\n"
+                ),
+                9,
+            ),
+        ] {
+            let source = format!(
+                "version: 1\nname: yaml\nproblems:\n  example:\n    contract: problem.yaml\n    parameter-defaults:\n{values}    evaluator: {{runner: command, program: evaluator, environment: local}}\n"
+            );
+            let error = parse_manifest(Path::new("metewand.yaml"), &source).unwrap_err();
+            assert_eq!(error.source_span().unwrap().line, line, "{value}: {error}");
+        }
     }
 }
 
