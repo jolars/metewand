@@ -219,7 +219,6 @@ mod tests {
     #[test]
     fn idle_reads_wait_for_the_timeout_on_initially_nonblocking_streams() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        listener.set_nonblocking(true).unwrap();
         let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (mut stream, _) = listener.accept().unwrap();
         // Emulate Windows inheritance on every platform to catch busy-waiting locally.
