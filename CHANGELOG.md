@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.13.1](https://github.com/jolars/metewand/compare/v0.13.0...v0.13.1) (2026-12-12)
+
+### Bug Fixes
+
+- **deps:** update rust crate rusqlite to 0.44.0 (#55) ([`f6124ee`](https://github.com/jolars/metewand/commit/f6124ee2c0c4a6f087c521a1a379882ea2520313))
+- **deps:** update rust crate windows-sys to 0.101.0 (#49) ([`f2122d1`](https://github.com/jolars/metewand/commit/f2122d1c1da5d81d549336d6579e3ad72017fb98))
+- **deps:** update `serde-saphyr` to v3 ([`8cc3074`](https://github.com/jolars/metewand/commit/8cc30747b74dbe875fd67bf16436ef933f141b60)), refs [#54](https://github.com/jolars/metewand/issues/54)
+- **deps:** update rust crate jsonschema to 0.65.0 (#47) ([`5a6336a`](https://github.com/jolars/metewand/commit/5a6336a3b673008b05526b10e61c42624a8eacca))
+- **deps:** upgrade `reqwest` to 0.13 ([`9fbcded`](https://github.com/jolars/metewand/commit/9fbcdedd13d3397981a85bdb066c3807c032aa35)), refs [#48](https://github.com/jolars/metewand/issues/48)
+
 ## [0.13.0](https://github.com/jolars/metewand/compare/v0.12.0...v0.13.0) (2026-12-04)
 
 ### Features
