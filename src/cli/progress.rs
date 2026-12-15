@@ -16,6 +16,7 @@ use futures::{
 };
 use iocraft::prelude::*;
 use std::{
+    cell::Cell,
     collections::BTreeMap,
     io::{self, IsTerminal, Write},
     sync::{
@@ -29,6 +30,7 @@ use std::{
 pub(super) struct Progress {
     sender: Option<UnboundedSender<Message>>,
     thread: Option<JoinHandle<io::Result<()>>>,
+    reused_unverified_measurements: Cell<bool>,
 }
 
 #[derive(Clone)]
@@ -88,6 +90,7 @@ impl Progress {
             return Self {
                 sender: None,
                 thread: None,
+                reused_unverified_measurements: Cell::new(false),
             };
         }
         let terminal = io::stderr().is_terminal() && std::env::var("TERM").as_deref() != Ok("dumb");
@@ -110,6 +113,7 @@ impl Progress {
         Self {
             sender: Some(sender),
             thread: Some(thread),
+            reused_unverified_measurements: Cell::new(false),
         }
     }
 
@@ -126,16 +130,22 @@ impl Progress {
         self.send(Message::Stage(format!("{action}: {}", component.into())))
     }
     pub fn runtime(&self, progress: &crate::runtime::run::RunProgress) -> io::Result<()> {
-        if self.sender.is_none() {
-            return Ok(());
-        }
         match progress {
             crate::runtime::run::RunProgress::Preparing(progress) => {
                 self.send(Message::Phase(progress.clone()))
             }
-            crate::runtime::run::RunProgress::Scheduled(slots) => self.send(Message::Scheduled(
-                slots.iter().map(ToString::to_string).collect(),
-            )),
+            crate::runtime::run::RunProgress::Scheduled(slots) => {
+                if self.sender.is_some() {
+                    self.send(Message::Scheduled(
+                        slots.iter().map(ToString::to_string).collect(),
+                    ))?;
+                }
+                Ok(())
+            }
+            crate::runtime::run::RunProgress::ReusedMeasurementsWithUnverifiedDependencies => {
+                self.reused_unverified_measurements.set(true);
+                Ok(())
+            }
         }
     }
     pub fn event(&self, event: &RunEvent) -> io::Result<()> {
@@ -263,7 +273,14 @@ impl Progress {
         })
     }
     pub fn finish(mut self) -> io::Result<()> {
-        self.stop()
+        self.stop()?;
+        if self.reused_unverified_measurements.get() {
+            writeln!(
+                io::stderr().lock(),
+                "Reused saved measurements with unverified local worker dependencies."
+            )?;
+        }
+        Ok(())
     }
 }
 impl Drop for Progress {
@@ -992,6 +1009,7 @@ mod tests {
         let progress = Progress {
             sender: Some(sender),
             thread: None,
+            reused_unverified_measurements: Cell::new(false),
         };
         progress.labels(&repository, &plan).unwrap();
         let message = futures::executor::block_on(receiver.next()).unwrap();

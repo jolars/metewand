@@ -131,6 +131,7 @@ pub fn run_repository_with_cache(
 pub(crate) enum RunProgress {
     Preparing(PreparationProgress),
     Scheduled(Vec<crate::core::records::RecordId<crate::core::records::LogicalAttemptSlotRecord>>),
+    ReusedMeasurementsWithUnverifiedDependencies,
 }
 
 /// Transient preparation feedback, excluded from persisted run evidence.
@@ -495,6 +496,8 @@ pub(crate) fn run_repository_with_progress(
         )?;
     }
     let mut schedule = Vec::new();
+    let check_reuse = resume && locked.is_none();
+    let mut reused_measurements = false;
     for batch in resolved.schedule.chunks(REGISTRATION_BATCH_SIZE) {
         let mut positions = Vec::with_capacity(batch.len());
         for &(candidate_index, measurement_index) in batch {
@@ -508,6 +511,12 @@ pub(crate) fn run_repository_with_progress(
             let slot = &candidate.measurements[measurement_index];
             // Admit adaptive slots only after the preceding measurements justify them.
             if slot.specification.record.adaptive_measurements.is_some() {
+                if check_reuse
+                    && !reused_measurements
+                    && slot.scheduling.comparison_block.measurement_index == 0
+                {
+                    reused_measurements = store.slot_is_accepted(slot.attempt_slot)?;
+                }
                 positions.push(((candidate_index, measurement_index), None));
                 continue;
             }
@@ -544,6 +553,7 @@ pub(crate) fn run_repository_with_progress(
                 continue;
             };
             let progress = store.slot_progress(slot)?;
+            reused_measurements |= check_reuse && progress.accepted;
             if !progress.accepted
                 && progress.disposition.is_none()
                 && (progress.attempts == 0 || options.retry || progress.interrupted)
@@ -551,6 +561,9 @@ pub(crate) fn run_repository_with_progress(
                 schedule.push(position);
             }
         }
+    }
+    if reused_measurements {
+        progress(&RunProgress::ReusedMeasurementsWithUnverifiedDependencies)?;
     }
     drop(registrations);
     paired::order(&resolved, &mut schedule);

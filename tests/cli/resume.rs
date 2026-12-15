@@ -191,6 +191,34 @@ fn repeated_run_resumes_without_repeating_accepted_slots() {
 }
 
 #[test]
+fn local_resume_reports_unverified_dependencies_only_when_reusing_measurements() {
+    let root = repository();
+    let run = |flags: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_metewand"))
+            .current_dir(root.path())
+            .args(["run", "--output-dir", "run", "--output", "json"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let attempts = report["data"]["attempts"].as_array().unwrap().len();
+        (attempts, String::from_utf8(output.stderr).unwrap())
+    };
+    let notice = "Reused saved measurements with unverified local worker dependencies.\n";
+    assert_eq!(run(&["--max-attempts", "1"]), (1, String::new()));
+    assert_eq!(run(&[]), (2, notice.into()));
+    assert_eq!(run(&[]), (0, notice.into()));
+
+    // An edited worker has new measurement identities in the same run directory.
+    let worker = root.path().join("worker.py");
+    let mut source = fs::read_to_string(&worker).unwrap();
+    source.push_str("\n# Changed source.\n");
+    fs::write(worker, source).unwrap();
+    assert_eq!(run(&[]), (3, String::new()));
+}
+
+#[test]
 fn invocation_bounds_shrink_concurrency_batches_without_changing_the_policy() {
     let root = repository();
     let path = root.path().join("metewand.yaml");

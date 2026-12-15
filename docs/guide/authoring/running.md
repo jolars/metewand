@@ -181,9 +181,14 @@ metewand run --output-dir comparison-run
 ```
 
 Metewand keeps completed measurements and restarts interrupted attempts from the
-beginning. It reuses results only when the inputs, code, environments, and
-policies still match. Keep those unchanged when you want to continue the same
-comparison. Choose a new output directory when you want to start independently.
+beginning. It reuses results when the inputs, declared sources, environment
+fingerprints, and policies still match. Choose a new output directory when you
+want to start independently.
+
+When a run in an unlocked local environment reuses saved measurements, Metewand
+prints a notice on standard error. The local environment fingerprint can match
+even after you upgrade an installed package. Use a
+[locked worker environment](environments.md) to verify dependencies before reuse.
 
 ### Investigate a failure
 

@@ -129,7 +129,7 @@ fn prepared_workers_run_and_resume_without_package_managers_and_detect_tampering
         ],
         true,
     ));
-    success(benchmark.invoke(
+    let resumed = benchmark.invoke(
         &[
             "run",
             "--locked",
@@ -138,7 +138,9 @@ fn prepared_workers_run_and_resume_without_package_managers_and_detect_tampering
             "--resume",
         ],
         true,
-    ));
+    );
+    assert!(resumed.stderr.is_empty(), "{resumed:?}");
+    success(resumed);
     success(benchmark.invoke(&["lock", "--check"], true));
     assert_eq!(
         fs::read(benchmark.root.join("metewand.lock")).unwrap(),

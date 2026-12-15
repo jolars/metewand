@@ -690,6 +690,9 @@ pub(super) fn resolve(
         if all_accepted
             && committed.paired_complete(output, repository.manifest.name.as_str(), store)?
         {
+            if locked.is_none() {
+                progress(&super::RunProgress::ReusedMeasurementsWithUnverifiedDependencies)?;
+            }
             return Ok(ResolvedRun {
                 candidates: Vec::new(),
                 schedule: Vec::new(),
