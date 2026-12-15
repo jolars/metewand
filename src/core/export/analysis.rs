@@ -237,20 +237,32 @@ impl AnalysisSnapshot {
                 .filter(|series| series.candidate_id == candidate.id)
                 .peekable();
             if adaptive.peek().is_some() {
+                let mut independent = 0;
                 let mut finished = 0;
-                let mut repetitions = BTreeSet::new();
-                let mut unfinished = false;
+                let mut paired = BTreeMap::<_, (Option<u64>, BTreeSet<u64>, bool)>::new();
                 for series in adaptive {
-                    if series.stop_reason.is_none() {
-                        unfinished |= series.paired_repetition.is_some();
-                    } else if let Some(repetition) = series.paired_repetition {
-                        repetitions.insert(repetition);
+                    if let Some((experiment, repetition)) = series
+                        .paired_experiment
+                        .as_ref()
+                        .zip(series.paired_repetition)
+                    {
+                        let (expected, covered, unfinished) = paired.entry(experiment).or_default();
+                        *expected = (*expected).max(series.paired_expected_repetitions);
+                        if series.stop_reason.is_some() {
+                            covered.insert(repetition);
+                        } else {
+                            *unfinished = true;
+                        }
                     } else {
-                        finished += 1;
+                        independent += 1;
+                        finished += u64::from(series.stop_reason.is_some());
                     }
                 }
-                let covered = finished + repetitions.len() as u64;
-                if unfinished || candidate.implementation_repetitions != Some(covered) {
+                if (independent > 0 && candidate.implementation_repetitions != Some(finished))
+                    || paired.values().any(|(expected, covered, unfinished)| {
+                        *unfinished || *expected != Some(covered.len() as u64)
+                    })
+                {
                     issues.push(issue(
                         "missing_repetitions",
                         Some(&candidate.id),

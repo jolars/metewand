@@ -28,6 +28,30 @@ pub(super) fn round(slot: &ResolvedMeasurement) -> Option<Round> {
     ))
 }
 
+pub(super) fn group_id(
+    benchmark: &str,
+    experiment: &str,
+    problem: crate::core::records::RecordId<crate::core::records::ProblemInstanceRecord>,
+    repetition: u64,
+    mut specifications: Vec<
+        crate::core::records::RecordId<crate::core::records::ResolvedOneShotSpecificationRecord>,
+    >,
+) -> Result<ContentDigest, RunError> {
+    specifications.sort_unstable();
+    specifications.dedup();
+    let key = canonical(json!({
+        "kind": "paired-measurement-group-v1",
+        "benchmark": benchmark,
+        "experiment": experiment,
+        "problem_instance": problem,
+        "implementation_repetition": repetition,
+        "specifications": specifications,
+    }))?;
+    Ok(ContentDigest::new(
+        Sha256::digest(key.to_canonical_bytes()?).into(),
+    ))
+}
+
 pub(super) fn bind(run: &mut ResolvedRun) -> Result<(), RunError> {
     let mut groups = BTreeMap::<_, Vec<Position>>::new();
     for (candidate, resolved) in run.candidates.iter().enumerate() {
@@ -48,21 +72,15 @@ pub(super) fn bind(run: &mut ResolvedRun) -> Result<(), RunError> {
         }
     }
     for ((experiment, problem, repetition, _), positions) in groups {
-        let mut specifications = positions
+        let specifications = positions
             .iter()
             .map(|&(c, i)| run.candidates[c].measurements[i].specification.id)
-            .collect::<Vec<_>>();
-        specifications.sort_unstable();
-        specifications.dedup();
-        let key = canonical(json!({
-            "kind": "paired-measurement-group-v1",
-            "benchmark": run.candidates[positions[0].0].measurements[positions[0].1].provenance_base["analysis"]["benchmark"],
-            "experiment": experiment,
-            "problem_instance": problem,
-            "implementation_repetition": repetition,
-            "specifications": specifications,
-        }))?;
-        let group = ContentDigest::new(Sha256::digest(key.to_canonical_bytes()?).into());
+            .collect();
+        let benchmark = run.candidates[positions[0].0].measurements[positions[0].1].provenance_base
+            ["analysis"]["benchmark"]
+            .as_str()
+            .expect("benchmark");
+        let group = group_id(benchmark, &experiment, problem, repetition, specifications)?;
         for (candidate, index) in positions {
             let slot = &mut run.candidates[candidate].measurements[index];
             Arc::make_mut(&mut slot.specification)

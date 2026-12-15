@@ -790,6 +790,22 @@ fn paired_round_membership_survives_coordinator_death_before_worker_completion()
         0
     );
 
+    let mut store = crate::runtime::run_store::RunStore::open(&root.path().join("run")).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as u64;
+    assert_eq!(store.recover(|| now).unwrap().terminals.len(), 1);
+    drop(store);
+    let recovered = export("recovered");
+    assert!(
+        recovered["comparison_blocks"][0]["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|member| member["status"] == "pending")
+    );
+
     let (code, resumed) = run(root.path(), &[]);
     assert_eq!(code, 0, "{resumed}");
     assert_eq!(resumed["data"]["summary"]["accepted_attempts"], 2);

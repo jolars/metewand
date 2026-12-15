@@ -75,7 +75,7 @@ impl ResultSet {
         })
     }
 
-    fn records(&self) -> Result<Vec<Record<'_>>, ExportError> {
+    fn records(&self, registered_slots: bool) -> Result<Vec<Record<'_>>, ExportError> {
         let graph = self.inspection.records();
         let mut records = Vec::new();
         for source in graph.values().filter(|record| {
@@ -83,7 +83,12 @@ impl ResultSet {
                 record.kind.as_str(),
                 "applicability" | "attempt" | "observation"
             ) || (record.kind == "resolved-attempt-slot"
-                && record.record["fresh_sequence"]["disposition"].is_string())
+                && (record.record["fresh_sequence"]["disposition"].is_string()
+                    || (registered_slots
+                        && self
+                            .inspection
+                            .comparison_members()
+                            .contains_key(&record.id))))
         }) {
             let record = Record::new(source, graph)?;
             if !record
@@ -152,9 +157,9 @@ impl ResultSet {
         require_complete: bool,
         legacy_analysis: bool,
     ) -> Result<ExportReport, ExportError> {
-        let records = self.records()?;
+        let records = self.records(format == ExportFormat::Json && !ids.is_empty())?;
         let selected = self.select(&records, ids)?;
-        let analysis = if format == ExportFormat::Json || require_complete {
+        let mut analysis = if format == ExportFormat::Json || require_complete {
             let analysis = analysis::project(
                 &records,
                 &self.inspection,
@@ -187,6 +192,11 @@ impl ResultSet {
             self.index_target()?;
         }
         let mut manifest = lineage(&selected, ids);
+        if legacy_analysis && let Some(analysis) = &mut analysis {
+            analysis
+                .adaptive_measurements
+                .retain(|series| !series.policy.paired);
+        }
         let analysis = analysis.as_ref().filter(|_| format == ExportFormat::Json);
         let rows = match analysis {
             Some(analysis) => analysis.observations.len(),
@@ -202,7 +212,13 @@ impl ResultSet {
             .map(|path| self.write_destination(path, format, &selected, analysis, &mut manifest))
             .transpose()?;
         let index_path = rebuild_index
-            .then(|| self.write_index(&records))
+            .then(|| {
+                if format == ExportFormat::Json && !ids.is_empty() {
+                    self.write_index(&self.records(false)?)
+                } else {
+                    self.write_index(&records)
+                }
+            })
             .transpose()?;
         Ok(ExportReport {
             command: "export",

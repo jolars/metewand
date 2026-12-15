@@ -22,6 +22,7 @@ impl RegisteredComparisons {
     pub(super) fn project(
         tables: &BTreeMap<&str, Vec<Value>>,
         primary_times: &BTreeMap<String, u64>,
+        records: &BTreeMap<String, crate::core::inspection::InspectionRecord>,
     ) -> Result<Self, InspectionError> {
         let invalid = || InspectionError::Invalid("invalid comparison registration evidence");
         let mut comparisons = Self::default();
@@ -42,6 +43,49 @@ impl RegisteredComparisons {
                 {
                     return Err(invalid());
                 }
+            }
+        }
+        for record in records.values() {
+            let slot_id = match record.kind.as_str() {
+                "attempt" => record.record["slot_id"].as_str(),
+                "observation" => record.record["attempt_slot_id"].as_str(),
+                _ => None,
+            };
+            let Some(member) = slot_id.and_then(|id| comparisons.members.get(id)) else {
+                continue;
+            };
+            let context = &record.record["document"]["provenance"]["data"]["context"];
+            let display = &context["comparison"];
+            let block = &context["scheduling"]["comparison_block"];
+            let key = &member.key;
+            let fields = [
+                (
+                    &context["analysis"]["benchmark"],
+                    serde_json::json!(key.benchmark),
+                ),
+                (&display["experiment"], serde_json::json!(key.experiment)),
+                (
+                    &display["implementation"],
+                    serde_json::json!(member.implementation),
+                ),
+                (
+                    &context["implementation_seed"],
+                    serde_json::json!(key.implementation_seed),
+                ),
+                (
+                    &block["implementation_repetition"],
+                    serde_json::json!(key.implementation_repetition),
+                ),
+                (
+                    &block["measurement_index"],
+                    serde_json::json!(key.measurement_index),
+                ),
+            ];
+            if fields
+                .iter()
+                .any(|(saved, registered)| !saved.is_null() && *saved != registered)
+            {
+                return Err(invalid());
             }
         }
         let runs = tables["resolved-specification"]

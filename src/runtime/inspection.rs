@@ -966,18 +966,13 @@ impl Inspection {
             *time_ns += u128::from(time);
         }
         self.registered_comparisons =
-            comparison::RegisteredComparisons::project(tables, &primary_times)?;
+            comparison::RegisteredComparisons::project(tables, &primary_times, &self.records)?;
         let paired_repetitions = self
             .registered_comparisons
             .members
             .values()
             .filter(|member| member.key.paired_group_id.is_some())
-            .map(|member| {
-                (
-                    member.resolved_specification_id.as_str(),
-                    member.key.implementation_repetition,
-                )
-            })
+            .map(|member| (member.resolved_specification_id.as_str(), &member.key))
             .collect::<BTreeMap<_, _>>();
         self.adaptive_measurements.extend(series.into_iter().map(
             |(
@@ -985,7 +980,9 @@ impl Inspection {
                 (candidate_id, policy, accepted_measurements, time_ns),
             )| {
                 AdaptiveMeasurementProgress {
-                    paired_repetition: paired_repetitions.get(resolved_specification_id.as_str()).copied(),
+                    paired_repetition: paired_repetitions.get(resolved_specification_id.as_str()).map(|key| key.implementation_repetition),
+                    paired_experiment: paired_repetitions.get(resolved_specification_id.as_str()).map(|key| (key.benchmark.clone(), key.experiment.clone())),
+                    paired_expected_repetitions: None,
                     candidate_id,
                     policy,
                     accepted_measurements,

@@ -7,8 +7,15 @@ use crate::core::{
     records::{DatasetConfigurationRecord, ProblemConfigurationRecord},
 };
 
+type PairedKey = (String, RecordId<ProblemInstanceRecord>, u64, ContentDigest);
+type PairedMember = (
+    IdentifiedRecord<ResolvedOneShotSpecificationRecord>,
+    RecordId<LogicalAttemptSlotRecord>,
+);
+
 #[derive(Default)]
 pub(super) struct CommittedInputs {
+    paired: BTreeMap<PairedKey, Vec<PairedMember>>,
     pub(super) profiles: super::super::outcomes::Selection,
     datasets: BTreeMap<RecordId<DatasetConfigurationRecord>, RecordId<DatasetArtifact>>,
     preparations: BTreeMap<
@@ -21,6 +28,47 @@ pub(super) struct CommittedInputs {
 }
 
 impl CommittedInputs {
+    pub(super) fn paired_complete(
+        &self,
+        root: &Path,
+        benchmark: &str,
+        store: &RunStore,
+    ) -> Result<bool, RunError> {
+        if self.paired.is_empty() {
+            return Ok(true);
+        }
+        let inspection =
+            crate::runtime::inspection::Inspection::read_for_run(root).map_err(io::Error::other)?;
+        for ((experiment, problem, repetition, _), members) in &self.paired {
+            let group = super::super::paired::group_id(
+                benchmark,
+                experiment,
+                *problem,
+                *repetition,
+                members.iter().map(|(spec, _)| spec.id).collect(),
+            )?;
+            if !inspection
+                .paired_measurement_groups()
+                .get(&hex(group.bytes()))
+                .is_some_and(|group| group.stop_reason.is_some())
+            {
+                return Ok(false);
+            }
+            for (spec, logical_slot) in members {
+                let mut record = spec.record.clone();
+                record.paired_measurement_group = Some(group);
+                let slot = crate::core::identity::record_id(&ResolvedAttemptSlotRecord {
+                    logical_slot: *logical_slot,
+                    specification: crate::core::identity::record_id(&record)?,
+                })?;
+                if !store.slot_is_accepted(slot)? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn accepted(
         &mut self,
@@ -103,6 +151,7 @@ impl CommittedInputs {
             let mut count = 0;
             let mut time_ns = 0u128;
             let mut profile_slots = Vec::new();
+            let mut paired_members = Vec::new();
             let profile = repository.manifest.observation_policies
                 [&experiment.observation_policy.record.name]
                 .profile
@@ -125,7 +174,13 @@ impl CommittedInputs {
                     count = 0;
                     time_ns = 0;
                 }
-                if policy.is_some_and(|p| p.stop_reason(count, time_ns).is_some()) {
+                if policy.is_some_and(|p| {
+                    if p.paired {
+                        count > 0
+                    } else {
+                        p.stop_reason(count, time_ns).is_some()
+                    }
+                }) {
                     continue;
                 }
                 let specification = resolved_specification(
@@ -137,6 +192,20 @@ impl CommittedInputs {
                     None,
                     policy,
                 )?;
+                if policy.is_some_and(|policy| policy.paired) {
+                    let logical = &logical.specification.record;
+                    paired_members.push((
+                        (
+                            experiment.name.to_string(),
+                            problem_instance.id,
+                            logical.implementation_repetition,
+                            logical.implementation_seed.derivation_digest,
+                        ),
+                        (specification, logical_slot),
+                    ));
+                    count += 1;
+                    continue;
+                }
                 let slot = identify_record(ResolvedAttemptSlotRecord {
                     logical_slot,
                     specification: specification.id,
@@ -177,6 +246,9 @@ impl CommittedInputs {
                 }
                 implementation.verify()?;
                 evaluator.verify()?;
+                for (key, member) in paired_members {
+                    self.paired.entry(key).or_default().push(member);
+                }
                 self.datasets.insert(configuration, artifact);
                 if let Some(artifact) = prepared {
                     self.preparations.insert(preparation_key, artifact);

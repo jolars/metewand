@@ -3910,6 +3910,111 @@ fn fixed_blocks_keep_pending_members_and_recover_legacy_matches_from_saved_attem
             .all(|member| member["status"] == "pending")
     );
 
+    let finished = blocks[0]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|member| member["status"] == "accepted")
+        .unwrap();
+    let pending = blocks[1]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|member| member["resolved_specification_id"] == finished["resolved_specification_id"])
+        .unwrap();
+    let by_spec = paired_snapshot(
+        root.path(),
+        "run",
+        "spec",
+        &[
+            "--id",
+            finished["resolved_specification_id"].as_str().unwrap(),
+        ],
+    );
+    assert_eq!(by_spec["comparison_blocks"].as_array().unwrap().len(), 2);
+    let by_slot = paired_snapshot(
+        root.path(),
+        "run",
+        "slot",
+        &["--id", pending["slot_id"].as_str().unwrap()],
+    );
+    assert_eq!(by_slot["comparison_blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(by_slot["comparison_blocks"][0]["id"], blocks[1]["id"]);
+
+    // Change registration evidence while leaving the saved observation intact.
+    let database = rusqlite::Connection::open(root.path().join("run/run.sqlite3")).unwrap();
+    let trigger: String = database
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name = 'events_no_update'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut payloads = database.prepare(
+        "SELECT sequence, payload_json FROM events WHERE kind = 'comparison_members_registered'"
+    ).unwrap();
+    let (sequence, original, mut registered) = payloads
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .unwrap()
+        .map(|row| {
+            let (seq, raw) = row.unwrap();
+            (
+                seq,
+                raw.clone(),
+                serde_json::from_str::<Value>(&raw).unwrap(),
+            )
+        })
+        .find(|(_, _, registration)| {
+            registration["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|member| member["slot_id"] == finished["slot_id"])
+        })
+        .unwrap();
+    drop(payloads);
+    let member = registered["members"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|member| member["slot_id"] == finished["slot_id"])
+        .unwrap();
+    member["key"]["measurement_index"] = serde_json::json!(42);
+    let update = |payload: &str| {
+        database
+            .execute_batch("DROP TRIGGER events_no_update;")
+            .unwrap();
+        database
+            .execute(
+                "UPDATE events SET payload_json = ?1 WHERE sequence = ?2",
+                rusqlite::params![payload, sequence],
+            )
+            .unwrap();
+        database.execute_batch(&trigger).unwrap();
+    };
+    update(&registered.to_string());
+    let rejected = metewand(
+        root.path(),
+        &[
+            "archive",
+            "create",
+            "--output-dir",
+            "run",
+            "--destination",
+            "invalid.tar.gz",
+        ],
+    );
+    assert!(!rejected.status.success(), "{rejected:?}");
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr)
+            .contains("invalid comparison registration evidence"),
+        "{rejected:?}"
+    );
+    update(&original);
+    drop(database);
+
     // Model an older catalog in which only attempted slots have comparison provenance.
     let database = rusqlite::Connection::open(root.path().join("run/run.sqlite3")).unwrap();
     let trigger: String = database
@@ -3944,4 +4049,100 @@ fn fixed_blocks_keep_pending_members_and_recover_legacy_matches_from_saved_attem
             .len(),
         3
     );
+}
+
+#[test]
+fn paired_export_checks_complete_repetitions_per_experiment() {
+    let root = paired_timing_repository(2, "0.000000250");
+    let manifest = root.path().join("metewand.yaml");
+    let source = fs::read_to_string(&manifest).unwrap();
+    let experiment = source
+        .split_once("experiments:\n")
+        .unwrap()
+        .1
+        .split_once("execution-policies:")
+        .unwrap()
+        .0;
+    let second = experiment
+        .replace("name: \"main\"", "name: \"second\"")
+        .replace(
+            "implementation-repetitions: 2",
+            "implementation-repetitions: 1",
+        );
+    fs::write(
+        manifest,
+        source.replace(
+            "execution-policies:",
+            &format!("{second}execution-policies:"),
+        ),
+    )
+    .unwrap();
+    let output = metewand(
+        root.path(),
+        &["run", "main", "second", "--output-dir", "run"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let snapshot = paired_snapshot(root.path(), "run", "complete", &["--require-complete"]);
+    assert_eq!(
+        snapshot["paired_measurement_groups"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let output = metewand(
+        root.path(),
+        &[
+            "export",
+            "--output-dir",
+            "run",
+            "--format",
+            "json",
+            "--analysis-version",
+            "1",
+            "--require-complete",
+            "--destination",
+            "legacy",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let legacy = document(&root.path().join("legacy/results.json"));
+    assert!(legacy.get("adaptive_measurements").is_none());
+    assert_eq!(legacy["completeness"]["complete"], true);
+}
+
+#[test]
+fn finished_paired_group_reuses_inputs_when_materialization_is_unavailable() {
+    let root = TempDir::new().unwrap();
+    copy_tree(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/generated-dataset"),
+        root.path(),
+    );
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "measurement-repetitions: 1",
+        "measurement-repetitions: {min: 1, max: 2, min-time-seconds: 0.000000001, paired: true}",
+    );
+    let data = root.path().join("external-input");
+    fs::write(&data, "available").unwrap();
+    replace(
+        root.path(),
+        "worker.py",
+        "            assert role == \"dataset_materializer\"",
+        &format!(
+            "            assert role == \"dataset_materializer\"\n            Path({}).read_text()",
+            serde_json::to_string(&data).unwrap()
+        ),
+    );
+    let output = metewand(root.path(), &["run", "--output-dir", "run"]);
+    assert!(output.status.success(), "{output:?}");
+    fs::remove_file(data).unwrap();
+    let output = metewand(
+        root.path(),
+        &["run", "--output-dir", "run", "--output", "json"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let run: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(run["data"]["attempts"], serde_json::json!([]));
 }

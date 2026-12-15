@@ -184,6 +184,31 @@ pub(super) fn project(
             _ => (),
         }
     }
+    let mut expected = BTreeMap::new();
+    for record in records {
+        let context = &record.provenance()["data"]["context"];
+        if let (Some(benchmark), Some(experiment), Some(count)) = (
+            context["analysis"]["benchmark"].as_str(),
+            context["comparison"]["experiment"].as_str(),
+            context["analysis"]["implementation_repetitions"].as_u64(),
+        ) {
+            expected
+                .entry((record.candidate_id, benchmark, experiment))
+                .and_modify(|previous: &mut u64| *previous = (*previous).max(count))
+                .or_insert(count);
+        }
+    }
+    for series in &mut snapshot.adaptive_measurements {
+        if let Some((benchmark, experiment)) = &series.paired_experiment {
+            series.paired_expected_repetitions = expected
+                .get(&(
+                    series.candidate_id.as_str(),
+                    benchmark.as_str(),
+                    experiment.as_str(),
+                ))
+                .copied();
+        }
+    }
     let pilot_slots = calibration_slots(tables);
     for slot in tables["resolved-attempt-slot"].iter().filter(|s| {
         s["role"] == "measurement" && !s["id"].as_str().is_some_and(|id| pilot_slots.contains(id))
@@ -214,7 +239,11 @@ pub(super) fn project(
             "skipped_target_reached"
         } else if disposition.is_some() {
             "censored"
-        } else if attempts.is_empty() {
+        } else if attempts
+            .iter()
+            .max_by_key(|attempt| attempt.retry_index)
+            .is_none_or(|attempt| attempt.failure_code.as_deref() == Some("interrupted_attempt"))
+        {
             "pending"
         } else {
             "retry_required"
@@ -358,11 +387,7 @@ pub(super) fn project(
             ))
     });
     snapshot.check_completeness();
-    if legacy_analysis {
-        for series in &mut snapshot.adaptive_measurements {
-            series.policy.paired = false;
-        }
-    } else {
+    if !legacy_analysis {
         snapshot.comparisons = Some(comparison::project(
             &snapshot.slots,
             records,

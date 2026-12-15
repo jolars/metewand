@@ -250,7 +250,7 @@ accepted members to their selected observations. Pending, active, and
 retry-required members remain visible. Inspect
 `unmapped_comparison_slot_ids` for older slots whose saved records lack the
 matching coordinates. Use `--analysis-version 1` for readers that require
-the version 1 schema.
+the version 1 schema. Paired adaptive progress is available in version 2.
 
 Choose a baseline and compare only members with accepted observations under
 compatible timing definitions and execution conditions. Report missing members

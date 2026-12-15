@@ -208,6 +208,10 @@ pub struct ProfileTarget {
 pub struct AdaptiveMeasurementProgress {
     #[serde(skip)]
     pub paired_repetition: Option<u64>,
+    #[serde(skip)]
+    pub paired_experiment: Option<(String, String)>,
+    #[serde(skip)]
+    pub paired_expected_repetitions: Option<u64>,
     pub candidate_id: String,
     pub resolved_specification_id: String,
     pub policy: crate::core::manifest::AdaptiveMeasurementRepetitions,

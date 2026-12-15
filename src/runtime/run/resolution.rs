@@ -664,11 +664,6 @@ pub(super) fn resolve(
                 .is_some_and(|profile| profile.policy.adaptive_budget.is_some());
             if adaptive
                 || candidate
-                    .candidate
-                    .record
-                    .adaptive_measurements
-                    .is_some_and(|policy| policy.paired)
-                || candidate
                     .implementation_capabilities
                     .iter()
                     .any(|capability| {
@@ -692,7 +687,9 @@ pub(super) fn resolve(
                 break;
             }
         }
-        if all_accepted {
+        if all_accepted
+            && committed.paired_complete(output, repository.manifest.name.as_str(), store)?
+        {
             return Ok(ResolvedRun {
                 candidates: Vec::new(),
                 schedule: Vec::new(),
