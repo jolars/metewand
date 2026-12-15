@@ -17,6 +17,7 @@ mod selection;
 
 use crate::runtime::run_store::{AttemptPhase, RunStore};
 use attempt::AttemptExecution;
+pub(crate) use outcomes::ProfileProgress;
 
 pub use crate::core::run_output::RunOptions;
 
@@ -71,6 +72,7 @@ type CalibrationAttemptOutput = run_output::CalibrationAttemptOutput<SavedData>;
 pub(crate) struct LocalRunSettings<'a> {
     pub cache_directory: Option<&'a Path>,
     pub runtime: crate::protocol::RuntimeSettings,
+    pub profile_progress: bool,
 }
 
 /// Executes the deterministic schedule with policy-bounded concurrency.
@@ -131,6 +133,7 @@ pub fn run_repository_with_cache(
 pub(crate) enum RunProgress {
     Preparing(PreparationProgress),
     Scheduled(Vec<crate::core::records::RecordId<crate::core::records::LogicalAttemptSlotRecord>>),
+    Profiles(ProfileProgress),
     ReusedMeasurementsWithUnverifiedDependencies,
 }
 
@@ -177,7 +180,7 @@ pub fn run_repository_with_options(
         output_directory,
         &LocalRunSettings {
             cache_directory,
-            runtime: crate::protocol::RuntimeSettings::default(),
+            ..LocalRunSettings::default()
         },
         options,
         event_sink,
@@ -570,20 +573,29 @@ pub(crate) fn run_repository_with_progress(
     selection::rebuild_batches(&mut resolved, schedule)?;
     let mut paired_rounds = paired::PairedRounds::new(&resolved);
     let attempt_slots = resolved.schedule.len();
-    let display_bound = options
-        .max_attempts
-        .and_then(|n| usize::try_from(n).ok())
-        .unwrap_or(usize::MAX);
-    progress(&RunProgress::Scheduled(
-        resolved
-            .schedule
-            .iter()
-            .take(display_bound)
-            .map(|&(candidate, measurement)| {
-                resolved.candidates[candidate].measurements[measurement].logical_slot
-            })
-            .collect(),
-    ))?;
+    let mut profile_progress = settings
+        .profile_progress
+        .then(|| profile_selection.live_progress(&store))
+        .transpose()?
+        .filter(|profiles| profiles.counts.total > 0);
+    if let Some(profiles) = &profile_progress {
+        progress(&RunProgress::Profiles(profiles.counts))?;
+    } else {
+        let display_bound = options
+            .max_attempts
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(usize::MAX);
+        progress(&RunProgress::Scheduled(
+            resolved
+                .schedule
+                .iter()
+                .take(display_bound)
+                .map(|&(candidate, measurement)| {
+                    resolved.candidates[candidate].measurements[measurement].logical_slot
+                })
+                .collect(),
+        ))?;
+    }
     let mut events = Vec::new();
     emit(
         &mut events,
@@ -700,7 +712,7 @@ pub(crate) fn run_repository_with_progress(
         for &(candidate, measurement) in &slots {
             resolved.candidates[candidate].measurements[measurement].execution_provenance = None;
         }
-        for (attempt, &(candidate, _)) in completed.into_iter().zip(&slots) {
+        for (attempt, &(candidate, measurement)) in completed.into_iter().zip(&slots) {
             if attempt.status == RunAttemptStatus::Failed
                 && resolved.candidates[candidate].profile_policy().is_none()
             {
@@ -715,6 +727,15 @@ pub(crate) fn run_repository_with_progress(
                 },
             )?;
             attempts.push(attempt);
+            if let Some(profiles) = &mut profile_progress
+                && profiles.attempt_finished(
+                    &store,
+                    &resolved.candidates[candidate],
+                    &resolved.candidates[candidate].measurements[measurement],
+                )?
+            {
+                progress(&RunProgress::Profiles(profiles.counts))?;
+            }
         }
     }
     if super::run_stop::requested() {
@@ -732,6 +753,13 @@ pub(crate) fn run_repository_with_progress(
         blocked_calibration,
         &busy_repetitions,
     );
+    if profile_progress.is_some()
+        && let Some(outcomes) = &profile_outcomes
+    {
+        progress(&RunProgress::Profiles(ProfileProgress::from_groups(
+            &outcomes.groups,
+        )))?;
+    }
     let censored_profiles = fresh_sequences
         .iter()
         .filter(|p| p.status == "censored")

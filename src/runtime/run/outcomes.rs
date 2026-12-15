@@ -8,8 +8,13 @@ use crate::core::{
     },
     run_output::{ProfileGroup, ProfileOutcomes, ProfileRunStatus, ProfileTarget},
 };
-use crate::runtime::inspection::Inspection;
+use crate::runtime::{
+    inspection::Inspection,
+    run_store::{RunStore, RunStoreError},
+};
 use serde_json::Value;
+
+use super::resolution::{ResolvedCandidate, ResolvedMeasurement};
 
 #[derive(Default)]
 pub(super) struct Selection {
@@ -23,6 +28,22 @@ struct Group {
 }
 
 impl Selection {
+    pub(super) fn live_progress(&self, store: &RunStore) -> Result<LiveProfiles, RunStoreError> {
+        let mut live = LiveProfiles::default();
+        for group in self.groups.values() {
+            for slot in &group.trajectories {
+                live.update(store, ProfileKey::Trajectory(slot.clone()))?;
+            }
+            for &(specification, index) in group.fresh.keys() {
+                live.update(
+                    store,
+                    ProfileKey::Fresh(specification, index, group.summary.target.is_some()),
+                )?;
+            }
+        }
+        Ok(live)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn add(
         &mut self,
@@ -243,4 +264,90 @@ enum Outcome<'a> {
     Blocked,
     Pending,
     Partial,
+}
+
+/// A transient count of the selected repetitions, including any saved outcomes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProfileProgress {
+    pub total: usize,
+    pub accepted: usize,
+    pub censored: usize,
+    pub failed: usize,
+}
+
+impl ProfileProgress {
+    pub(super) fn from_groups(groups: &[ProfileGroup]) -> Self {
+        Self {
+            total: groups.iter().map(ProfileGroup::selected).sum(),
+            accepted: groups.iter().map(|group| group.accepted).sum(),
+            censored: groups.iter().map(|group| group.censored).sum(),
+            failed: groups.iter().map(|group| group.failed).sum(),
+        }
+    }
+
+    fn count(&mut self, state: Option<&str>) -> Option<&mut usize> {
+        match state {
+            Some("accepted") => Some(&mut self.accepted),
+            Some("censored") => Some(&mut self.censored),
+            Some("failed") => Some(&mut self.failed),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct LiveProfiles {
+    outcomes: BTreeMap<ProfileKey, Option<String>>,
+    pub(super) counts: ProfileProgress,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum ProfileKey {
+    Trajectory(String),
+    Fresh(RecordId<ResolvedOneShotSpecificationRecord>, u64, bool),
+}
+
+impl LiveProfiles {
+    pub(super) fn attempt_finished(
+        &mut self,
+        store: &RunStore,
+        candidate: &ResolvedCandidate,
+        slot: &ResolvedMeasurement,
+    ) -> Result<bool, RunStoreError> {
+        let Some(policy) = candidate.profile_policy() else {
+            return Ok(false);
+        };
+        let key = if slot.fresh.is_some() {
+            ProfileKey::Fresh(
+                slot.specification.id,
+                slot.scheduling.comparison_block.measurement_index,
+                policy.metric.is_some(),
+            )
+        } else {
+            ProfileKey::Trajectory(slot.attempt_slot.to_string())
+        };
+        self.update(store, key)
+    }
+
+    fn update(&mut self, store: &RunStore, key: ProfileKey) -> Result<bool, RunStoreError> {
+        let outcome = match &key {
+            ProfileKey::Trajectory(slot) => store.trajectory_outcome(slot)?,
+            ProfileKey::Fresh(specification, index, has_target) => {
+                store.fresh_profile_outcome(*specification, *index, *has_target)?
+            }
+        };
+        let old = self.outcomes.insert(key, outcome.clone());
+        self.counts.total = self.outcomes.len();
+        let old = old.flatten();
+        if old == outcome {
+            return Ok(false);
+        }
+        if let Some(count) = self.counts.count(old.as_deref()) {
+            *count -= 1;
+        }
+        if let Some(count) = self.counts.count(outcome.as_deref()) {
+            *count += 1;
+        }
+        Ok(true)
+    }
 }

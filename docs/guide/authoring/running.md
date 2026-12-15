@@ -44,6 +44,10 @@ The command shows its progress and finishes with a summary. In a one-shot
 comparison, a method can finish running and still fail its attempt if its
 answer misses the accuracy target. The measurements are saved for inspection.
 
+During profile runs, progress shows the current dataset and counts finished
+profiles, including how many were censored. Each profile can contain several
+fits or observations. On resume, the count includes saved outcomes.
+
 For profile runs, Metewand exits with code `0` when the selected measurements
 have valid outcomes. A profile that ends under its stopping policy can be
 censored, and a comparison can complete even when every solver misses the
@@ -248,6 +252,11 @@ metewand export --output-dir comparison-run --format json --destination analysis
 It also includes attempts and failures. Choose the format that is easier to use
 in your analysis code. Export reads the saved run, so you can revisit the
 analysis without running the methods again.
+
+Use `--require-complete` to make export fail when selected measurements are
+unfinished or have unresolved failures. A profile censored at its configured
+active-time limit counts as complete, and the JSON snapshot records its
+censoring reason.
 
 JSON snapshot version 2 includes `comparison_blocks` for fixed one-shot
 measurements and paired adaptive rounds. Each block lists its members and links

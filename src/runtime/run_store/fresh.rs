@@ -136,6 +136,48 @@ impl RunStore {
         Ok(used.saturating_sub(refund) >= limit)
     }
 
+    pub(crate) fn fresh_profile_outcome(
+        &self,
+        specification: RecordId<ResolvedOneShotSpecificationRecord>,
+        index: u64,
+        has_target: bool,
+    ) -> Result<Option<String>, RunStoreError> {
+        Ok(self.connection.prepare_cached(
+            "WITH points AS (
+                 SELECT CASE
+                     WHEN a.state = 'accepted' THEN CASE WHEN EXISTS(
+                         SELECT 1 FROM observations o
+                         WHERE o.producing_attempt_id = a.id AND o.completion = 'reached'
+                     ) THEN 'target' ELSE 'accepted' END
+                     WHEN a.id IS NOT NULL AND a.finished_at_ns IS NULL THEN 'pending'
+                     WHEN a.state = 'censored' THEN 'censored'
+                     WHEN a.state = 'failed' AND a.failure_code IS NOT 'interrupted_attempt' THEN 'failed'
+                     WHEN d.reason = 'skipped_target_reached' THEN 'target'
+                     WHEN d.reason = 'active_time_limit' AND a.id IS NULL THEN 'censored'
+                     ELSE 'pending'
+                 END AS state
+                 FROM fresh_members m
+                 LEFT JOIN attempts a ON a.id = (
+                     SELECT id FROM attempts WHERE slot_id = m.slot_id AND state != 'superseded'
+                     ORDER BY state = 'accepted' DESC, retry_index DESC LIMIT 1
+                 )
+                 LEFT JOIN fresh_dispositions d ON d.slot_id = m.slot_id
+                 WHERE m.resolved_run_id = ?1 AND m.measurement_index = ?2
+             )
+             SELECT CASE
+                 WHEN max(state = 'failed') THEN 'failed'
+                 WHEN min(state != 'pending') THEN CASE
+                     WHEN max(state = 'target') THEN 'accepted'
+                     WHEN max(state = 'censored') OR ?3 THEN 'censored'
+                     ELSE 'accepted'
+                 END
+             END FROM points",
+        )?.query_row(
+            params![specification.to_string(), timestamp(index)?, has_target],
+            |row| row.get(0),
+        )?)
+    }
+
     #[cfg(test)]
     pub fn fresh_progress(&self) -> Result<Vec<FreshSequenceProgress>, RunStoreError> {
         progress_rows(&self.connection, false)

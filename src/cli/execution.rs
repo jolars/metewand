@@ -75,6 +75,7 @@ fn execute(
         &crate::runtime::run::LocalRunSettings {
             cache_directory,
             runtime,
+            profile_progress: output_format == OutputFormat::Human,
         },
         options,
         |event| match output_format {

@@ -262,7 +262,7 @@ pub(super) struct ExportArgs {
     /// Replace the disposable index in a writable local run.
     #[arg(long)]
     pub rebuild_index: bool,
-    /// Require complete measurements for selected candidates before writing.
+    /// Require complete measurements for selected candidates, including profiles censored at their active-time limit.
     #[arg(long)]
     pub require_complete: bool,
 }

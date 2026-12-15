@@ -304,6 +304,18 @@ impl RunStore {
         Ok(self.connection.query_row("SELECT EXISTS(SELECT 1 FROM attempts WHERE slot_id = ?1 AND state = 'accepted'), count(*), coalesce(max(finished_at_ns IS NULL), 0) FROM attempts WHERE slot_id = ?1", [slot.to_string()], |r| Ok(SlotProgress { disposition, accepted: r.get(0)?, attempts: r.get::<_, i64>(1)? as u64, active: r.get(2)?, interrupted }))?)
     }
 
+    pub(crate) fn trajectory_outcome(&self, slot: &str) -> Result<Option<String>, RunStoreError> {
+        Ok(self.connection.prepare_cached(
+            "SELECT CASE WHEN finished_at_ns IS NOT NULL AND failure_code IS NOT 'interrupted_attempt'
+                         THEN state END
+             FROM attempts WHERE slot_id = ?1 AND state != 'superseded'
+             ORDER BY state = 'accepted' DESC, retry_index DESC LIMIT 1",
+        )?.query_row(
+            [slot],
+            |row| row.get::<_, Option<String>>(0),
+        ).optional()?.flatten())
+    }
+
     pub(crate) fn attempt_is_terminal(
         &self,
         attempt: RecordId<RunAttemptRecord>,

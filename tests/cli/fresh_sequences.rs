@@ -345,6 +345,30 @@ fn adaptive_fresh_grows_only_for_time_limited_fits() {
                 report["adaptive_budgets"][0]["pilots"][1]["reason"],
                 "active_time_limit"
             );
+            let export = invoke(
+                root,
+                &[
+                    "export",
+                    "--output-dir",
+                    "run",
+                    "--format",
+                    "json",
+                    "--require-complete",
+                    "--destination",
+                    "analysis",
+                ],
+            );
+            assert!(export.status.success(), "{export:?}");
+            let human = invoke(
+                root,
+                &["run", "--output-dir", "run", "--experiment", "target"],
+            );
+            assert!(human.status.success(), "{human:?}");
+            let progress = String::from_utf8(human.stderr).unwrap();
+            assert!(
+                progress.contains("Profiles 2/2 finished · 2 censored"),
+                "{progress}"
+            );
         } else {
             assert!(
                 report.to_string().contains("adaptive_calibration_stopped"),
@@ -678,8 +702,12 @@ fn active_time_bound_censors_and_resume_does_not_reset_it() {
             "json",
         ],
     );
-    assert_eq!(export.status.code(), Some(5), "{export:?}");
-    assert!(!stage.path().join("analysis").exists());
+    assert!(export.status.success(), "{export:?}");
+    let snapshot: Value =
+        serde_json::from_slice(&fs::read(stage.path().join("analysis/results.json")).unwrap())
+            .unwrap();
+    assert_eq!(snapshot["completeness"]["complete"], true);
+    assert_eq!(snapshot["profiles"][0]["reason"], "active_time_limit");
 }
 
 #[test]
@@ -916,6 +944,21 @@ fn execution_timeout_allows_later_controls_but_target_blocks_old_retries() {
     ));
     assert_eq!(status["summary"]["failed_attempts"], 2);
     assert_eq!(status["summary"]["skipped_target_reached_slots"], 6);
+    let export = invoke(
+        stage.path(),
+        &[
+            "export",
+            "--output-dir",
+            "run",
+            "--format",
+            "json",
+            "--require-complete",
+            "--destination",
+            "analysis",
+        ],
+    );
+    assert_eq!(export.status.code(), Some(5), "{export:?}");
+    assert!(!stage.path().join("analysis").exists());
 }
 
 #[test]
@@ -932,7 +975,7 @@ fn human_profile_summary_uses_current_experiment_and_saved_outcomes() {
         2
     );
 
-    for _ in 0..2 {
+    for initial_finished in [0, 1] {
         let output = invoke(
             root,
             &["run", "--output-dir", "run", "--experiment", "fixed"],
@@ -943,6 +986,21 @@ fn human_profile_summary_uses_current_experiment_and_saved_outcomes() {
         assert!(text.contains("Profiles: 1 accepted, 0 censored"), "{text}");
         assert!(!text.contains("2 censored"), "{text}");
         assert!(!text.contains("Target attainment"), "{text}");
+        let progress = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            progress.contains(&format!(
+                "Profiles {initial_finished}/1 finished · 0 censored"
+            )),
+            "{progress}"
+        );
+        assert!(
+            progress.contains("Profiles 1/1 finished · 0 censored"),
+            "{progress}"
+        );
+        if initial_finished == 0 {
+            assert!(progress.contains("fixed / <unit>"), "{progress}");
+        }
+        assert!(!progress.contains("pending attempts"), "{progress}");
     }
 }
 

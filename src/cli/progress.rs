@@ -7,7 +7,7 @@ use crate::{
     },
     runtime::{
         repository::CheckedRepository,
-        run::{PreparationPhase, PreparationProgress, RunEvent},
+        run::{PreparationPhase, PreparationProgress, ProfileProgress, RunEvent, RunProgress},
     },
 };
 use futures::{
@@ -79,6 +79,7 @@ enum Message {
     Stage(String),
     Phase(PreparationProgress),
     Scheduled(Vec<String>),
+    Profiles(ProfileProgress),
     Labels(BTreeMap<String, Label>),
     Tick,
     Stop,
@@ -129,12 +130,10 @@ impl Progress {
     pub fn stage(&self, action: &str, component: impl Into<String>) -> io::Result<()> {
         self.send(Message::Stage(format!("{action}: {}", component.into())))
     }
-    pub fn runtime(&self, progress: &crate::runtime::run::RunProgress) -> io::Result<()> {
+    pub fn runtime(&self, progress: &RunProgress) -> io::Result<()> {
         match progress {
-            crate::runtime::run::RunProgress::Preparing(progress) => {
-                self.send(Message::Phase(progress.clone()))
-            }
-            crate::runtime::run::RunProgress::Scheduled(slots) => {
+            RunProgress::Preparing(progress) => self.send(Message::Phase(progress.clone())),
+            RunProgress::Scheduled(slots) => {
                 if self.sender.is_some() {
                     self.send(Message::Scheduled(
                         slots.iter().map(ToString::to_string).collect(),
@@ -142,7 +141,8 @@ impl Progress {
                 }
                 Ok(())
             }
-            crate::runtime::run::RunProgress::ReusedMeasurementsWithUnverifiedDependencies => {
+            RunProgress::Profiles(counts) => self.send(Message::Profiles(*counts)),
+            RunProgress::ReusedMeasurementsWithUnverifiedDependencies => {
                 self.reused_unverified_measurements.set(true);
                 Ok(())
             }
@@ -311,6 +311,8 @@ struct ProgressModel {
     preparation_steps: Vec<String>,
     failures: Vec<String>,
     benchmarks: BTreeMap<String, BenchmarkBar>,
+    profiles: Option<ProfileProgress>,
+    dataset: Option<String>,
     group_order: Vec<String>,
     group_contexts: BTreeMap<String, Arc<GroupContext>>,
     multiple_experiments: bool,
@@ -339,6 +341,8 @@ impl ProgressModel {
             preparation_steps: Vec::new(),
             failures: Vec::new(),
             benchmarks: BTreeMap::new(),
+            profiles: None,
+            dataset: None,
             group_order: Vec::new(),
             group_contexts: BTreeMap::new(),
             multiple_experiments: false,
@@ -363,6 +367,17 @@ impl ProgressModel {
         let elapsed = self.start.elapsed().as_secs();
         if !self.executing {
             return format!("[{}:{:02}] {}", elapsed / 60, elapsed % 60, self.phase);
+        }
+        if let Some(profiles) = self.profiles {
+            let finished = profiles.accepted + profiles.censored + profiles.failed;
+            let dataset = self
+                .dataset
+                .as_deref()
+                .map_or_else(String::new, |dataset| format!(" · {dataset}"));
+            return format!(
+                "Profiles {finished}/{} finished · {} censored · {} failed{dataset}",
+                profiles.total, profiles.censored, profiles.failed,
+            );
         }
         format!(
             "Run {} | {}:{:02} elapsed | {} active | {} failed",
@@ -432,6 +447,13 @@ impl ProgressModel {
                 self.multiple_experiments = experiments.len() > 1;
                 Ok(())
             }
+            Message::Profiles(profiles) => {
+                let changed = self.profiles.replace(profiles) != Some(profiles);
+                if self.executing && changed {
+                    self.line(output, &self.status())?;
+                }
+                Ok(())
+            }
             Message::Labels(labels) => {
                 self.group_contexts = labels
                     .values()
@@ -484,7 +506,12 @@ impl ProgressModel {
                     attempt_slots.min(usize::try_from(limit).unwrap_or(usize::MAX))
                 });
                 self.phase = "Executing benchmark".into();
-                self.line(output, &format!("Running {} pending attempts", self.total))
+                let status = if self.profiles.is_some() {
+                    self.status()
+                } else {
+                    format!("Running {} pending attempts", self.total)
+                };
+                self.line(output, &status)
             }
             Message::AttemptStarted {
                 logical_slot,
@@ -495,10 +522,20 @@ impl ProgressModel {
                     .get(&logical_slot)
                     .cloned()
                     .unwrap_or_else(|| "selected benchmark attempt".into());
+                self.active.insert(resolved_slot, label.clone());
+                if self.profiles.is_some() {
+                    if let Some(context) = label.context {
+                        let dataset = format!("{} / {}", context.experiment, context.dataset);
+                        if self.dataset.as_ref() != Some(&dataset) {
+                            self.dataset = Some(dataset);
+                            self.line(output, &self.status())?;
+                        }
+                    }
+                    return Ok(());
+                }
                 if !self.group_order.contains(&label.group) {
                     self.group_order.push(label.group.clone());
                 }
-                self.active.insert(resolved_slot, label.clone());
                 let active = self
                     .active
                     .values()
@@ -522,6 +559,16 @@ impl ProgressModel {
                     .active
                     .remove(&slot)
                     .unwrap_or_else(|| "selected benchmark attempt".into());
+                if self.profiles.is_some() {
+                    if outcome == RunAttemptStatus::Failed
+                        && let Some(d) = diagnostic
+                    {
+                        let failure = format!("{}: {} ({})", label.text, d.message, d.code);
+                        self.failures.push(failure.clone());
+                        self.line(output, &failure)?;
+                    }
+                    return Ok(());
+                }
                 self.completed += 1;
                 let status = match outcome {
                     RunAttemptStatus::Accepted => {
@@ -755,7 +802,24 @@ fn progress_view(model: &ProgressModel) -> AnyElement<'static> {
         }
     }
     if model.executing && !model.finished {
-        if stopped {
+        if model.profiles.is_some() {
+            let marker = if stopped { "!" } else { spinner };
+            children.push(heading(
+                format!("{marker} {}", model.status()),
+                color(Color::Cyan),
+            ));
+            if !stopped {
+                children.push(detail(
+                    format!(
+                        "{} active · {}:{:02} elapsed",
+                        model.active.len(),
+                        elapsed / 60,
+                        elapsed % 60
+                    ),
+                    None,
+                ));
+            }
+        } else if stopped {
             children.push(heading(
                 format!(
                     "{} Benchmarks · {}/{} completed · {} accepted · {} failed · {} censored · {} superseded · {}:{:02}",
@@ -832,7 +896,7 @@ fn progress_view(model: &ProgressModel) -> AnyElement<'static> {
     if model.failures.len() > 10 {
         children.push(element!(Text(content:format!("{} additional failures retained in the run output",model.failures.len()-10))).into());
     }
-    if model.executing && !model.finished && !stopped {
+    if model.executing && !model.finished && !stopped && model.profiles.is_none() {
         children.push(
             element! {
                 ProgressRow(label: "Overall", completed: model.completed, total: model.total,

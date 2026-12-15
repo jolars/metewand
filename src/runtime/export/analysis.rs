@@ -228,6 +228,11 @@ pub(super) fn project(
             .get("fresh-disposition")
             .and_then(|rows| rows.iter().find(|d| d["slot_id"] == id))
             .and_then(|d| d["reason"].as_str());
+        let latest = attempts
+            .iter()
+            .copied()
+            .filter(|attempt| attempt.state.as_deref() != Some("superseded"))
+            .max_by_key(|attempt| attempt.retry_index);
         let state = if attempts
             .iter()
             .any(|a| a.state.as_deref() == Some("accepted"))
@@ -235,18 +240,19 @@ pub(super) fn project(
             "satisfied"
         } else if attempts.iter().any(|a| a.finished_at_ns.is_none()) {
             "active"
-        } else if disposition == Some("skipped_target_reached") {
-            "skipped_target_reached"
-        } else if disposition.is_some() {
-            "censored"
-        } else if attempts
-            .iter()
-            .max_by_key(|attempt| attempt.retry_index)
-            .is_none_or(|attempt| attempt.failure_code.as_deref() == Some("interrupted_attempt"))
-        {
-            "pending"
         } else {
-            "retry_required"
+            match (latest, disposition) {
+                (Some(attempt), _) if attempt.state.as_deref() == Some("censored") => "censored",
+                (Some(attempt), _)
+                    if attempt.failure_code.as_deref() != Some("interrupted_attempt") =>
+                {
+                    "retry_required"
+                }
+                (_, Some("skipped_target_reached")) => "skipped_target_reached",
+                (None, Some("active_time_limit")) => "censored",
+                (None, _) if !attempts.is_empty() => "retry_required",
+                _ => "pending",
+            }
         };
         let selected_observation_ids = tables["observation"]
             .iter()
@@ -322,8 +328,36 @@ pub(super) fn project(
             };
         let attempt_record = records
             .iter()
-            .find(|r| r.kind == ExportRecordType::Attempt && r.slot_id == Some(slot.id.as_str()));
+            .filter(|r| r.kind == ExportRecordType::Attempt && r.slot_id == Some(slot.id.as_str()))
+            .filter(|r| r.attempt["state"] != "superseded")
+            .max_by_key(|r| {
+                (
+                    r.attempt["state"] == "accepted",
+                    r.attempt["retry_index"].as_u64(),
+                )
+            });
         let context = attempt_record.map(|r| &r.provenance()["data"]["context"]);
+        let (status, reason) = if finished {
+            (
+                "accepted",
+                Some(
+                    if has_target {
+                        "target_reached"
+                    } else {
+                        "fixed_count"
+                    }
+                    .into(),
+                ),
+            )
+        } else if slot.state == "censored" {
+            let reason = attempt_record.and_then(|record| {
+                text(&record.attempt["outcome"]["details"], "reason")
+                    .or_else(|| text(&record.attempt["document"]["outcome"], "reason"))
+            });
+            ("censored", reason)
+        } else {
+            ("partial", None)
+        };
         snapshot.profiles.push(AnalysisProfile {
             candidate_id: slot.candidate_id.clone(),
             resolved_specification_id: slot.resolved_specification_id.clone(),
@@ -346,15 +380,8 @@ pub(super) fn project(
                 .as_str()
                 .unwrap_or("unavailable")
                 .into(),
-            status: if finished { "accepted" } else { "partial" }.into(),
-            reason: finished.then(|| {
-                if has_target {
-                    "target_reached"
-                } else {
-                    "fixed_count"
-                }
-                .into()
-            }),
+            status: status.into(),
+            reason,
             progress: Value::Null,
         });
     }

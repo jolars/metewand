@@ -138,6 +138,12 @@ pub struct AnalysisProfile {
     pub progress: Value,
 }
 
+impl AnalysisProfile {
+    fn reached_active_time_limit(&self) -> bool {
+        self.status == "censored" && self.reason.as_deref() == Some("active_time_limit")
+    }
+}
+
 /// Invariant evidence is stored once and referenced by a snapshot-local hash.
 #[derive(Clone, Debug, Serialize)]
 pub struct AnalysisProvenance {
@@ -180,8 +186,19 @@ impl AnalysisSnapshot {
                 "No measured scope was recorded.",
             ));
         }
+        let time_censored_runs: BTreeSet<_> = self
+            .profiles
+            .iter()
+            .filter(|profile| profile.reached_active_time_limit())
+            .map(|profile| profile.resolved_specification_id.as_str())
+            .collect();
         for slot in &self.slots {
-            if !matches!(slot.state.as_str(), "satisfied" | "skipped_target_reached") {
+            let finished = match slot.state.as_str() {
+                "satisfied" | "skipped_target_reached" => true,
+                "censored" => time_censored_runs.contains(slot.resolved_specification_id.as_str()),
+                _ => false,
+            };
+            if !finished {
                 issues.push(issue(
                     "unsatisfied_slot",
                     Some(&slot.candidate_id),
@@ -221,7 +238,7 @@ impl AnalysisSnapshot {
             }
         }
         for profile in &self.profiles {
-            if profile.status != "accepted" {
+            if profile.status != "accepted" && !profile.reached_active_time_limit() {
                 issues.push(issue(
                     "unfinished_profile",
                     Some(&profile.candidate_id),

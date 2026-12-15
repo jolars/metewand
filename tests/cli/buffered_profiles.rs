@@ -601,6 +601,35 @@ fn adaptive_target_crossings_after_the_limit_remain_censored() {
     assert_eq!(report["summary"]["accepted_attempts"], 2);
     assert_eq!(report["summary"]["censored_attempts"], 2);
     assert_eq!(report["summary"]["failed_attempts"], 0);
+    let export = invoke(
+        stage.path(),
+        &[
+            "export",
+            "--output-dir",
+            "run",
+            "--format",
+            "json",
+            "--require-complete",
+            "--destination",
+            "analysis",
+        ],
+    );
+    assert!(export.status.success(), "{export:?}");
+    let snapshot: Value =
+        serde_json::from_slice(&fs::read(stage.path().join("analysis/results.json")).unwrap())
+            .unwrap();
+    assert_eq!(snapshot["completeness"]["complete"], true);
+    assert_eq!(
+        snapshot["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|profile| {
+                profile["status"] == "censored" && profile["reason"] == "active_time_limit"
+            })
+            .count(),
+        2
+    );
     for attempt in report["attempts"]
         .as_array()
         .unwrap()
