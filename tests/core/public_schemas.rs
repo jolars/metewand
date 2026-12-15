@@ -99,7 +99,7 @@ struct ConformanceCase {
 
 #[test]
 fn publishes_the_complete_versioned_schema_set() {
-    assert_eq!(PUBLIC_SCHEMAS.len(), 46);
+    assert_eq!(PUBLIC_SCHEMAS.len(), 47);
 
     let mut slugs = BTreeSet::new();
     let mut paths = BTreeSet::new();
@@ -124,7 +124,9 @@ fn publishes_the_complete_versioned_schema_set() {
                 3
             } else if matches!(
                 schema,
-                PublicSchema::LockfileV2 | PublicSchema::SharedCacheRecordV2
+                PublicSchema::LockfileV2
+                    | PublicSchema::SharedCacheRecordV2
+                    | PublicSchema::AnalysisSnapshotV2
             ) {
                 2
             } else {

@@ -206,6 +206,8 @@ pub struct ProfileTarget {
 /// Sampling progress derived from the committed one-shot measurements.
 #[derive(Clone, Debug, Serialize)]
 pub struct AdaptiveMeasurementProgress {
+    #[serde(skip)]
+    pub paired_repetition: Option<u64>,
     pub candidate_id: String,
     pub resolved_specification_id: String,
     pub policy: crate::core::manifest::AdaptiveMeasurementRepetitions,

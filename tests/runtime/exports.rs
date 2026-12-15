@@ -189,7 +189,7 @@ fn every_terminal_outcome_retains_earlier_observations_and_distinct_guarantees()
     let results = ResultSet::read(root.path()).unwrap();
     let index_path = root.path().canonicalize().unwrap().join("index.jsonl");
     let report = results
-        .export_checked(None, ExportFormat::Jsonl, &[], true, false)
+        .export_checked(None, ExportFormat::Jsonl, &[], true, false, false)
         .unwrap();
     assert_eq!(report.index_path.as_deref(), index_path.to_str());
     let index = fs::read(&index_path).unwrap();
@@ -221,6 +221,7 @@ fn every_terminal_outcome_retains_earlier_observations_and_distinct_guarantees()
                 None,
                 ExportFormat::Jsonl,
                 &["decision".into()],
+                false,
                 false,
                 false
             )
@@ -267,7 +268,7 @@ fn every_terminal_outcome_retains_earlier_observations_and_distinct_guarantees()
     fs::write(&index_path, "stale").unwrap();
     ResultSet::read(root.path())
         .unwrap()
-        .export_checked(None, ExportFormat::Jsonl, &[], true, false)
+        .export_checked(None, ExportFormat::Jsonl, &[], true, false, false)
         .unwrap();
     assert_eq!(fs::read(&index_path).unwrap(), index);
     let selected = results
@@ -277,13 +278,14 @@ fn every_terminal_outcome_retains_earlier_observations_and_distinct_guarantees()
             &[observations[0].id.clone()],
             false,
             false,
+            false,
         )
         .unwrap();
     assert_eq!(selected.manifest.attempt_ids.len(), 1);
     assert_eq!(selected.manifest.observation_ids.len(), 1);
     let target = root.path().join("table");
     let report = results
-        .export_checked(Some(&target), ExportFormat::Csv, &[], false, false)
+        .export_checked(Some(&target), ExportFormat::Csv, &[], false, false, false)
         .unwrap();
     assert_eq!(report.records, 11);
     assert_eq!(report.rows, 19);
@@ -303,14 +305,14 @@ fn every_terminal_outcome_retains_earlier_observations_and_distinct_guarantees()
     assert_eq!(text["cpu_time_status"], "partial");
     assert!(
         results
-            .export_checked(Some(&target), ExportFormat::Jsonl, &[], false, false)
+            .export_checked(Some(&target), ExportFormat::Jsonl, &[], false, false, false)
             .is_err()
     );
     fs::remove_file(&index_path).unwrap();
     std::os::unix::fs::symlink("table/results.csv", &index_path).unwrap();
     assert!(
         results
-            .export_checked(None, ExportFormat::Jsonl, &[], true, false)
+            .export_checked(None, ExportFormat::Jsonl, &[], true, false, false)
             .is_err()
     );
     assert_eq!(fs::read_to_string(target.join("results.csv")).unwrap(), csv);

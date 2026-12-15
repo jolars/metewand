@@ -101,6 +101,45 @@ metric disagreement, timing bounds, stopping, failed attempts, retry isolation,
 interruption, and recovery. External adopter dependencies are required only for
 these real qualification runs; their independent analytic checks run in normal CI.
 
+## Pair Basin and Gomez
+
+In the staged Basin manifest, change the `final` experiment to use
+`measurement-repetitions: {min: 2, max: 10, min-time-seconds: 0.01, paired: true}`.
+Run that experiment and export the JSON snapshot:
+
+```sh
+"$metewand_bin" run final --manifest "$stage/basin/metewand.yaml" --output-dir "$stage/paired"
+"$metewand_bin" export --output-dir "$stage/paired" --format json --destination "$stage/paired-export"
+python3 - "$stage/paired-export/results.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as file:
+    snapshot = json.load(file)
+
+observations = {row["observation_id"]: row for row in snapshot["observations"]}
+omitted = 0
+for block in snapshot["comparison_blocks"]:
+    members = {member["implementation"]: member for member in block["members"]}
+    if len(block["members"]) != 2 or set(members) != {"basin", "gomez"}:
+        omitted += 1
+        continue
+    basin, gomez = (observations.get(members[name]["selected_observation_id"])
+                    for name in ("basin", "gomez"))
+    if (basin is None or gomez is None
+            or basin["compatibility_id"] != gomez["compatibility_id"]
+            or not basin["primary_time_ns"] or not gomez["primary_time_ns"]):
+        omitted += 1
+        continue
+    print(block["measurement_index"], gomez["primary_time_ns"] / basin["primary_time_ns"])
+print(f"{omitted} blocks omitted")
+PY
+```
+
+A ratio above one means Basin was faster on that measurement. The repeats
+estimate timing variation on this input. To compare performance across inputs,
+use multiple inputs with their own comparison blocks.
+
 ## Python and R package comparison
 
 Keep the package track separate from native trajectories. Reuse a prepared

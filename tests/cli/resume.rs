@@ -738,3 +738,76 @@ fn adaptive_measurements_wait_for_a_failed_slot_to_be_retried() {
         "minimum_time"
     );
 }
+
+#[test]
+fn paired_round_membership_survives_coordinator_death_before_worker_completion() {
+    let root = gated_repository();
+    let manifest = root.path().join("metewand.yaml");
+    let source = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        source
+            .replace("  reference:", "  reference: &reference")
+            .replace("environments:", "  peer: *reference\nenvironments:")
+            .replace("implementations: [\"reference\"]", "implementations: [\"reference\", \"peer\"]")
+            .replace("measurement-repetitions: 3", "measurement-repetitions: {min: 1, max: 2, min-time-seconds: 0.000000001, paired: true}"),
+    ).unwrap();
+    let mut coordinator = spawn_run(root.path(), &[]);
+    wait_for_workers(root.path(), 1);
+    coordinator.kill().unwrap();
+    coordinator.wait().unwrap();
+    fs::write(root.path().join("release"), "release").unwrap();
+    let db = rusqlite::Connection::open(root.path().join("run/run.sqlite3")).unwrap();
+    db.execute("UPDATE leases SET released_at_ns = acquired_at_ns WHERE purpose = 'reservation' AND released_at_ns IS NULL", []).unwrap();
+    drop(db);
+
+    let export = |destination: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_metewand"))
+            .current_dir(root.path())
+            .args([
+                "export",
+                "--output-dir",
+                "run",
+                "--format",
+                "json",
+                "--destination",
+                destination,
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(
+            &fs::read(root.path().join(destination).join("results.json")).unwrap(),
+        )
+        .unwrap()
+    };
+    let crashed = export("crashed");
+    let block = &crashed["comparison_blocks"][0];
+    assert_eq!(crashed["comparison_blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(block["members"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        crashed["paired_measurement_groups"][0]["complete_rounds"],
+        0
+    );
+
+    let (code, resumed) = run(root.path(), &[]);
+    assert_eq!(code, 0, "{resumed}");
+    assert_eq!(resumed["data"]["summary"]["accepted_attempts"], 2);
+    let completed = export("completed");
+    assert_eq!(completed["comparison_blocks"][0]["id"], block["id"]);
+    assert_eq!(
+        completed["paired_measurement_groups"][0]["complete_rounds"],
+        1
+    );
+    assert_eq!(
+        completed["paired_measurement_groups"][0]["stop_reason"],
+        "minimum_time"
+    );
+    assert!(
+        completed["attempts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|attempt| attempt["failure_code"] == "interrupted_attempt")
+    );
+}

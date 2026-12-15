@@ -1,5 +1,7 @@
 //! Read-only projections of checked plans and committed run-store snapshots.
 
+mod comparison;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
@@ -80,6 +82,7 @@ pub(crate) fn calibration_specifications<'a>(
 /// An in-memory inspection view. It never initializes, recovers, or writes a run.
 #[derive(Default)]
 pub struct Inspection {
+    registered_comparisons: comparison::RegisteredComparisons,
     adaptive_measurements: Vec<crate::core::run_output::AdaptiveMeasurementProgress>,
     adaptive_budgets: Vec<crate::core::adaptive::AdaptiveBudgetDecision>,
     fresh_sequences: Vec<crate::core::profile::FreshSequenceProgress>,
@@ -936,9 +939,7 @@ impl Inspection {
                 );
             }
         }
-        if series.is_empty() {
-            return Ok(());
-        }
+        let mut primary_times = BTreeMap::new();
         let accepted = self
             .attempts
             .iter()
@@ -960,25 +961,59 @@ impl Inspection {
             let time = crate::core::run_documents::primary_time_ns(timing).ok_or(
                 InspectionError::Invalid("adaptive measurement has no primary time"),
             )?;
+            primary_times.insert((*slot_id).to_owned(), time);
             *count += 1;
             *time_ns += u128::from(time);
         }
+        self.registered_comparisons =
+            comparison::RegisteredComparisons::project(tables, &primary_times)?;
+        let paired_repetitions = self
+            .registered_comparisons
+            .members
+            .values()
+            .filter(|member| member.key.paired_group_id.is_some())
+            .map(|member| {
+                (
+                    member.resolved_specification_id.as_str(),
+                    member.key.implementation_repetition,
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         self.adaptive_measurements.extend(series.into_iter().map(
             |(
                 resolved_specification_id,
                 (candidate_id, policy, accepted_measurements, time_ns),
             )| {
                 AdaptiveMeasurementProgress {
+                    paired_repetition: paired_repetitions.get(resolved_specification_id.as_str()).copied(),
                     candidate_id,
-                    resolved_specification_id,
                     policy,
                     accepted_measurements,
                     primary_time_ns: time_ns.to_string(),
-                    stop_reason: policy.stop_reason(accepted_measurements, time_ns),
+                    stop_reason: if policy.paired {
+                        self.records[&resolved_specification_id].record["definition"]["paired_measurement_group"]
+                            .as_str().and_then(|id| self.registered_comparisons.groups.get(id))
+                            .and_then(|group| group.stop_reason)
+                    } else {
+                        policy.stop_reason(accepted_measurements, time_ns)
+                    },
+                    resolved_specification_id,
                 }
             },
         ));
         Ok(())
+    }
+
+    pub(crate) fn comparison_members(
+        &self,
+    ) -> &BTreeMap<String, crate::core::comparison::ComparisonMemberRegistration> {
+        &self.registered_comparisons.members
+    }
+
+    pub(crate) fn paired_measurement_groups(
+        &self,
+    ) -> &BTreeMap<String, crate::core::comparison::PairedMeasurementProgress> {
+        &self.registered_comparisons.groups
     }
 
     pub(crate) fn adaptive_measurements(

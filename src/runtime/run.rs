@@ -4,6 +4,7 @@ mod adaptive;
 mod attempt;
 mod check;
 mod outcomes;
+mod paired;
 mod profile;
 
 pub use check::{
@@ -282,6 +283,7 @@ pub(crate) fn run_repository_with_progress(
         candidate.validate_destination(&output_directory)?;
     }
     adaptive::bind_groups(&mut resolved.candidates)?;
+    paired::bind(&mut resolved)?;
     let mut store = if let Some(store) = resolved.resume_store.take() {
         Some(store)
     } else if resume {
@@ -291,6 +293,7 @@ pub(crate) fn run_repository_with_progress(
     };
     let mut selected = std::collections::BTreeSet::new();
     let mut selected_series = std::collections::BTreeSet::new();
+    let mut selected_groups = std::collections::BTreeSet::new();
     // An empty resolved run here means the preselected slots were all accepted.
     for id in options
         .selected_ids
@@ -312,7 +315,9 @@ pub(crate) fn run_repository_with_progress(
             let slot = &resolved.candidates[candidate].measurements[measurement];
             if slot.selection_ids.contains(id) || previous.contains(&slot.attempt_slot) {
                 selected.insert((candidate, measurement));
-                if slot.specification.record.adaptive_measurements.is_some() {
+                if let Some((group, _)) = paired::round(slot) {
+                    selected_groups.insert(group);
+                } else if slot.specification.record.adaptive_measurements.is_some() {
                     selected_series.insert((candidate, slot.specification.id));
                 }
                 matched = true;
@@ -339,6 +344,12 @@ pub(crate) fn run_repository_with_progress(
                     ))
                 }),
         );
+    }
+    if !selected_groups.is_empty() {
+        selected.extend(resolved.schedule.iter().copied().filter(|&(c, i)| {
+            paired::round(&resolved.candidates[c].measurements[i])
+                .is_some_and(|(group, _)| selected_groups.contains(&group))
+        }));
     }
     let is_selected = |position| options.selected_ids.is_empty() || selected.contains(&position);
     if super::run_stop::requested() {
@@ -457,6 +468,7 @@ pub(crate) fn run_repository_with_progress(
                         specification: &slot.specification,
                         attempt: slot.resolve_attempt(),
                         observations: slot.resolve_observations()?,
+                        comparison: None,
                         delivery: SlotDelivery::Fresh(
                             crate::runtime::run_store::fresh::FreshPointRegistration {
                                 measurement_index: repetition,
@@ -509,6 +521,10 @@ pub(crate) fn run_repository_with_progress(
                     specification: &slot.specification,
                     attempt: slot.resolve_attempt(),
                     observations: slot.resolve_observations()?,
+                    comparison: candidate
+                        .profile_policy()
+                        .is_none()
+                        .then(|| paired::registration(slot)),
                     delivery: if candidate.streaming_profile.is_some() {
                         SlotDelivery::Streaming
                     } else if candidate.profile.is_some() {
@@ -537,7 +553,9 @@ pub(crate) fn run_repository_with_progress(
         }
     }
     drop(registrations);
+    paired::order(&resolved, &mut schedule);
     selection::rebuild_batches(&mut resolved, schedule)?;
+    let mut paired_rounds = paired::PairedRounds::new(&resolved);
     let attempt_slots = resolved.schedule.len();
     let display_bound = options
         .max_attempts
@@ -598,7 +616,11 @@ pub(crate) fn run_repository_with_progress(
             if slot.fresh.is_some() && busy_repetitions.contains(&repetition) {
                 continue;
             }
-            if let Some(policy) = slot.specification.record.adaptive_measurements {
+            if let Some(round) = paired::round(slot) {
+                if !paired_rounds.admit(&resolved, &mut store, slot, round)? {
+                    continue;
+                }
+            } else if let Some(policy) = slot.specification.record.adaptive_measurements {
                 let series = measurement_series
                     .entry((candidate, slot.specification.id))
                     .or_default();
@@ -611,6 +633,7 @@ pub(crate) fn run_repository_with_progress(
                     attempt: slot.resolve_attempt(),
                     observations: slot.resolve_observations()?,
                     delivery: SlotDelivery::OneShot,
+                    comparison: None,
                 }])?;
             }
             match AttemptExecution::reserve(&store, slot, options.retry) {

@@ -55,7 +55,10 @@ impl StoreSnapshot {
             let event_kind =
                 (purpose == SnapshotPurpose::Comparison).then_some(super::adaptive::DECISION_EVENT);
             let parameters: &[&dyn rusqlite::ToSql] = if *kind == "event" {
-                &[&event_kind]
+                &[
+                    &event_kind,
+                    &crate::core::comparison::COMPARISON_REGISTRATION_EVENT,
+                ]
             } else {
                 &[]
             };
@@ -348,7 +351,7 @@ const QUERIES: &[(&str, &str)] = &[
     ),
     (
         "event",
-        "SELECT json_object('sequence', sequence, 'attempt_id', attempt_id, 'occurred_at_ns', CAST(occurred_at_ns AS TEXT), 'kind', kind, 'payload', json(payload_json)) FROM events WHERE ?1 IS NULL OR kind = ?1 ORDER BY sequence",
+        "SELECT json_object('sequence', sequence, 'attempt_id', attempt_id, 'occurred_at_ns', CAST(occurred_at_ns AS TEXT), 'kind', kind, 'payload', json(payload_json)) FROM events WHERE ?1 IS NULL OR kind IN (?1, ?2) ORDER BY sequence",
     ),
 ];
 

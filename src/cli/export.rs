@@ -20,6 +20,13 @@ pub(super) fn command(mut args: ExportArgs) -> Result<CommandResult, CommandErro
         "csv" => ExportFormat::Csv,
         _ => unreachable!("validated export format"),
     };
+    if args.analysis_version.is_some() && format != ExportFormat::Json {
+        return Err(CommandError::usage(
+            "invalid_analysis_version",
+            "`--analysis-version` requires `--format json`",
+        ));
+    }
+    let legacy_analysis = args.analysis_version.as_deref() == Some("1");
     args.id.sort();
     args.id.dedup();
     export(
@@ -29,6 +36,7 @@ pub(super) fn command(mut args: ExportArgs) -> Result<CommandResult, CommandErro
         args.id,
         args.rebuild_index,
         args.require_complete,
+        legacy_analysis,
     )
 }
 
@@ -40,6 +48,7 @@ fn export(
     ids: Vec<String>,
     rebuild_index: bool,
     require_complete: bool,
+    legacy_analysis: bool,
 ) -> Result<CommandResult, CommandError> {
     let results = crate::runtime::export::ResultSet::read(&root)
         .map_err(|error| CommandError::export(&error))?;
@@ -50,6 +59,7 @@ fn export(
             &ids,
             rebuild_index,
             require_complete,
+            legacy_analysis,
         )
         .map_err(|error| CommandError::export(&error))?;
     Ok(CommandResult::Export(Box::new(report)))
@@ -61,6 +71,7 @@ fn export(
     _: Option<PathBuf>,
     _: ExportFormat,
     _: Vec<String>,
+    _: bool,
     _: bool,
     _: bool,
 ) -> Result<CommandResult, CommandError> {

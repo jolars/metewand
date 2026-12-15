@@ -1,19 +1,21 @@
 //! Standalone analysis records retain individual measurements and their evidence.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::core::comparison::ComparisonRow;
+use crate::core::comparison::{ComparisonKey, ComparisonRow, PairedMeasurementProgress};
 use crate::core::export::CompatibilityClass;
 
 /// Compatibility version of the standalone analysis snapshot.
-pub const ANALYSIS_SCHEMA_VERSION: u32 = 1;
+pub const ANALYSIS_SCHEMA_VERSION: u32 = 2;
 
 /// A portable projection, rather than an archive of the result artifacts.
 #[derive(Clone, Debug, Serialize)]
 pub struct AnalysisSnapshot {
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub comparisons: Option<AnalysisComparisons>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub adaptive_measurements: Vec<crate::core::run_output::AdaptiveMeasurementProgress>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -28,6 +30,41 @@ pub struct AnalysisSnapshot {
     pub provenance: BTreeMap<String, AnalysisProvenance>,
     pub compatibility_classes: BTreeMap<String, CompatibilityClass>,
     pub completeness: AnalysisCompleteness,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AnalysisComparisons {
+    pub comparison_blocks: Vec<AnalysisComparisonBlock>,
+    pub paired_measurement_groups: Vec<PairedMeasurementProgress>,
+    pub unmapped_comparison_slot_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AnalysisComparisonBlock {
+    pub id: String,
+    #[serde(flatten)]
+    pub key: ComparisonKey,
+    pub members: Vec<AnalysisComparisonMember>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AnalysisComparisonMember {
+    pub slot_id: String,
+    pub candidate_id: String,
+    pub resolved_specification_id: String,
+    pub implementation: String,
+    pub status: ComparisonMemberStatus,
+    pub selected_observation_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComparisonMemberStatus {
+    Accepted,
+    Pending,
+    Active,
+    RetryRequired,
+    Filtered,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -200,10 +237,20 @@ impl AnalysisSnapshot {
                 .filter(|series| series.candidate_id == candidate.id)
                 .peekable();
             if adaptive.peek().is_some() {
-                let finished = adaptive
-                    .filter(|series| series.stop_reason.is_some())
-                    .count();
-                if candidate.implementation_repetitions != Some(finished as u64) {
+                let mut finished = 0;
+                let mut repetitions = BTreeSet::new();
+                let mut unfinished = false;
+                for series in adaptive {
+                    if series.stop_reason.is_none() {
+                        unfinished |= series.paired_repetition.is_some();
+                    } else if let Some(repetition) = series.paired_repetition {
+                        repetitions.insert(repetition);
+                    } else {
+                        finished += 1;
+                    }
+                }
+                let covered = finished + repetitions.len() as u64;
+                if unfinished || candidate.implementation_repetitions != Some(covered) {
                     issues.push(issue(
                         "missing_repetitions",
                         Some(&candidate.id),

@@ -102,7 +102,7 @@ fn json_analysis_exports_observations_and_recorded_provenance_without_metric_piv
         fs::read(root.path().join("again/results.json")).unwrap()
     );
     let analysis: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(analysis["schema_version"], 1);
+    assert_eq!(analysis["schema_version"], 2);
     assert_eq!(analysis["completeness"]["complete"], true);
     let observations = analysis["observations"].as_array().unwrap();
     assert_eq!(observations.len(), 1);
@@ -122,12 +122,41 @@ fn json_analysis_exports_observations_and_recorded_provenance_without_metric_piv
     let catalog = public_schema_catalog().unwrap();
     catalog
         .validate(
-            PublicSchema::from_slug("analysis-snapshot")
+            PublicSchema::from_slug("analysis-snapshot-v2")
                 .unwrap()
                 .repository_path(),
             &analysis,
         )
         .unwrap();
+    let block = &analysis["comparison_blocks"][0];
+    assert_eq!(
+        block["members"][0]["selected_observation_id"],
+        observation["observation_id"]
+    );
+    assert_eq!(block["members"][0]["status"], "accepted");
+    let (code, report) = command(
+        root.path(),
+        &[
+            "export",
+            "--output-dir",
+            "run",
+            "--format",
+            "json",
+            "--analysis-version",
+            "1",
+            "--destination",
+            "legacy",
+        ],
+    );
+    assert_eq!(code, 0, "{report}");
+    let legacy: Value =
+        serde_json::from_slice(&fs::read(root.path().join("legacy/results.json")).unwrap())
+            .unwrap();
+    catalog
+        .validate(PublicSchema::AnalysisSnapshot.repository_path(), &legacy)
+        .unwrap();
+    assert_eq!(legacy["schema_version"], 1);
+    assert_eq!(legacy["observations"], analysis["observations"]);
     assert_eq!(snapshot(&root.path().join("run")), before);
 }
 

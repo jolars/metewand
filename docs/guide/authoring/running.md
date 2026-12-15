@@ -148,6 +148,30 @@ and any stopping reason. Changing the adaptive settings starts a new series.
 Selecting an individual adaptive slot by ID selects its entire series because
 earlier measurements determine whether that slot runs.
 
+### Adapt paired measurements together
+
+Set `paired: true` to sample implementations together:
+
+```yaml
+measurement-repetitions:
+  min: 5
+  max: 30
+  min-time-seconds: 2
+  paired: true
+```
+
+A round measures each applicable implementation configuration on the same
+resolved input with the same implementation seed. After five complete rounds,
+Metewand stops when every implementation has accumulated two seconds on the
+selected primary clock or when the group completes 30 rounds. A round counts
+only once Metewand has accepted every member. A pause can leave a round
+partially measured. Metewand resumes its unfinished members and uses
+`--retry` for recorded failures.
+
+Changing the implementation filters changes the group. A run selection by
+member ID selects the whole paired group for that seed. Use `run-order: randomized`
+in the execution policy to randomize implementation order within each round.
+
 ## Stop and continue {#resume-and-diagnose}
 
 If you need to stop, press Ctrl+C. When you return, repeat the command:
@@ -219,6 +243,21 @@ metewand export --output-dir comparison-run --format json --destination analysis
 It also includes attempts and failures. Choose the format that is easier to use
 in your analysis code. Export reads the saved run, so you can revisit the
 analysis without running the methods again.
+
+JSON snapshot version 2 includes `comparison_blocks` for fixed one-shot
+measurements and paired adaptive rounds. Each block lists its members and links
+accepted members to their selected observations. Pending, active, and
+retry-required members remain visible. Inspect
+`unmapped_comparison_slot_ids` for older slots whose saved records lack the
+matching coordinates. Use `--analysis-version 1` for readers that require
+the version 1 schema.
+
+Choose a baseline and compare only members with accepted observations under
+compatible timing definitions and execution conditions. Report missing members
+alongside speedups. A retry can complete a block in a later invocation, so use
+the saved timing and execution evidence when the comparison depends on keeping
+measurements close in time. See the [Basin example](https://github.com/jolars/metewand/tree/main/examples/adopters#pair-basin-and-gomez)
+for a per-block speedup calculation.
 
 ## When you need more {#change-how-workers-run}
 

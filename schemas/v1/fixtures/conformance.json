@@ -2452,6 +2452,78 @@
       }
     },
     {
+      "name": "analysis snapshot version two includes pending comparison members",
+      "schema": "analysis-snapshot-v2",
+      "instance": {
+        "applicability": [],
+        "attempts": [],
+        "candidates": [
+          {
+            "experiment": null,
+            "case": null,
+            "dataset": null,
+            "problem": null,
+            "parameters": null,
+            "implementation": null,
+            "implementation_repetitions": null,
+            "measurement_repetitions": null,
+            "execution_policy": null,
+            "observation_policy": null,
+            "id": "candidate"
+          }
+        ],
+        "comparison_blocks": [
+          {
+            "benchmark": "fixture",
+            "experiment": "compare",
+            "id": "1133684fde7f5a592909b75e020a72399c9ff135d75c14e365486e026ebf7a48",
+            "implementation_repetition": 0,
+            "implementation_seed": 7,
+            "measurement_index": 0,
+            "members": [
+              {
+                "candidate_id": "candidate",
+                "implementation": "reference",
+                "resolved_specification_id": "specification",
+                "selected_observation_id": null,
+                "slot_id": "slot",
+                "status": "pending"
+              }
+            ],
+            "paired_group_id": null,
+            "problem_instance_id": "problem-instance"
+          }
+        ],
+        "compatibility_classes": {},
+        "completeness": {
+          "complete": false,
+          "issues": [
+            {
+              "candidate_id": "candidate",
+              "code": "unsatisfied_slot",
+              "message": "A registered measurement has no accepted selection or target-based skip.",
+              "slot_id": "slot"
+            }
+          ]
+        },
+        "observations": [],
+        "paired_measurement_groups": [],
+        "profiles": [],
+        "provenance": {},
+        "schema_version": 2,
+        "slots": [
+          {
+            "candidate_id": "candidate",
+            "id": "slot",
+            "resolved_specification_id": "specification",
+            "selected_observation_ids": [],
+            "state": "pending"
+          }
+        ],
+        "unmapped_comparison_slot_ids": []
+      }
+    },
+    {
       "name": "analysis snapshot preserves an empty recorded scope",
       "schema": "analysis-snapshot",
       "instance": {
@@ -5593,6 +5665,78 @@
             "program": "/nix/store/00000000000000000000000000000000-python/bin/python3"
           }
         }
+      }
+    },
+    {
+      "name": "analysis snapshot version two rejects an unknown member status",
+      "schema": "analysis-snapshot-v2",
+      "instance": {
+        "applicability": [],
+        "attempts": [],
+        "candidates": [
+          {
+            "case": null,
+            "dataset": null,
+            "execution_policy": null,
+            "experiment": null,
+            "id": "candidate",
+            "implementation": null,
+            "implementation_repetitions": null,
+            "measurement_repetitions": null,
+            "observation_policy": null,
+            "parameters": null,
+            "problem": null
+          }
+        ],
+        "comparison_blocks": [
+          {
+            "benchmark": "fixture",
+            "experiment": "compare",
+            "id": "1133684fde7f5a592909b75e020a72399c9ff135d75c14e365486e026ebf7a48",
+            "implementation_repetition": 0,
+            "implementation_seed": 7,
+            "measurement_index": 0,
+            "members": [
+              {
+                "candidate_id": "candidate",
+                "implementation": "reference",
+                "resolved_specification_id": "specification",
+                "selected_observation_id": null,
+                "slot_id": "slot",
+                "status": "guessed"
+              }
+            ],
+            "paired_group_id": null,
+            "problem_instance_id": "problem-instance"
+          }
+        ],
+        "compatibility_classes": {},
+        "completeness": {
+          "complete": false,
+          "issues": [
+            {
+              "candidate_id": "candidate",
+              "code": "unsatisfied_slot",
+              "message": "A registered measurement has no accepted selection or target-based skip.",
+              "slot_id": "slot"
+            }
+          ]
+        },
+        "observations": [],
+        "paired_measurement_groups": [],
+        "profiles": [],
+        "provenance": {},
+        "schema_version": 2,
+        "slots": [
+          {
+            "candidate_id": "candidate",
+            "id": "slot",
+            "resolved_specification_id": "specification",
+            "selected_observation_ids": [],
+            "state": "pending"
+          }
+        ],
+        "unmapped_comparison_slot_ids": []
       }
     },
     {

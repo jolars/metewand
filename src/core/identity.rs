@@ -870,6 +870,9 @@ impl IdentityRecord for ResolvedOneShotSpecificationRecord {
         if let Some(pilot) = &self.calibration {
             result.insert("calibration".into(), json!(pilot));
         }
+        if let Some(group) = self.paired_measurement_group {
+            result.insert("paired_measurement_group".into(), digest(&group));
+        }
         if let Some(group) = self.adaptive_budget_group {
             result.insert("adaptive_budget_group".into(), id(&group));
         }

@@ -1,4 +1,8 @@
 use crate::core::{
+    canonical::CanonicalValue,
+    comparison::{
+        COMPARISON_REGISTRATION_EVENT, ComparisonMemberRegistration, ComparisonRegistration,
+    },
     identity::{canonical_identity_bytes, record_id},
     records::{
         IdentifiedRecord, LogicalCandidateRecord, RecordId, ResolvedAttemptSlotRecord,
@@ -32,6 +36,7 @@ pub(crate) struct SlotRegistration<'a> {
     pub attempt: IdentifiedRecord<ResolvedAttemptSlotRecord>,
     pub observations: Vec<IdentifiedRecord<ResolvedObservationSlotRecord>>,
     pub delivery: SlotDelivery<'a>,
+    pub comparison: Option<ComparisonMemberRegistration>,
 }
 
 pub(crate) enum SlotDelivery<'a> {
@@ -82,6 +87,7 @@ impl RunStore {
             .connection
             .pragma_query_value(None, "user_version", |r| r.get(0))?;
         let tx = self.transaction()?;
+        let mut members = Vec::new();
         for slot in slots {
             let kind = match slot.delivery {
                 SlotDelivery::OneShot => "one_shot",
@@ -116,10 +122,29 @@ impl RunStore {
                     ));
                 }
             };
-            Self::register_execution(&tx, &slot, kind)?;
+            let inserted = Self::register_execution(&tx, &slot, kind)?;
+            if inserted && let Some(member) = slot.comparison {
+                members.push(member);
+            }
             if let SlotDelivery::Fresh(point) = slot.delivery {
                 super::fresh::register_member(&tx, slot.specification.id, slot.attempt.id, point)?;
             }
+        }
+        if !members.is_empty() {
+            let payload = CanonicalValue::try_from(json!(ComparisonRegistration {
+                schema_version: 1,
+                members,
+            }))
+            .and_then(|value| value.to_canonical_bytes())
+            .map_err(|_| invalid("invalid comparison registration evidence"))?;
+            let payload = std::str::from_utf8(&payload).expect("canonical UTF-8");
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(std::io::Error::other)?;
+            let nanos = i64::try_from(now.as_nanos())
+                .map_err(|_| invalid("invalid comparison registration timestamp"))?;
+            tx.execute("INSERT INTO events (attempt_id,occurred_at_ns,kind,payload_json) VALUES (NULL,?1,?2,?3)",
+                params![nanos, COMPARISON_REGISTRATION_EVENT, payload])?;
         }
         tx.commit()?;
         Ok(())
@@ -129,7 +154,7 @@ impl RunStore {
         tx: &rusqlite::Transaction<'_>,
         registration: &SlotRegistration<'_>,
         kind: &str,
-    ) -> Result<(), RunStoreError> {
+    ) -> Result<bool, RunStoreError> {
         let candidate = registration.candidate;
         let run = registration.specification;
         let attempt = &registration.attempt;
@@ -174,7 +199,7 @@ impl RunStore {
         ])?;
         let attempt_record =
             String::from_utf8(canonical_identity_bytes(&attempt.record)?).expect("canonical UTF-8");
-        tx.prepare_cached("INSERT INTO attempt_slots VALUES (?1, ?2, ?3, ?5, 'measurement', ?4) ON CONFLICT(id) DO NOTHING")?.execute( params![attempt.id.to_string(), attempt.record.logical_slot.to_string(), run.id.to_string(), attempt_record,kind])?;
+        let inserted = tx.prepare_cached("INSERT INTO attempt_slots VALUES (?1, ?2, ?3, ?5, 'measurement', ?4) ON CONFLICT(id) DO NOTHING")?.execute( params![attempt.id.to_string(), attempt.record.logical_slot.to_string(), run.id.to_string(), attempt_record,kind])?;
         let observation_record = String::from_utf8(canonical_identity_bytes(&observation.record)?)
             .expect("canonical UTF-8");
         tx.prepare_cached(
@@ -232,7 +257,7 @@ impl RunStore {
         if existing_kind != kind {
             return Err(invalid("conflicting execution delivery kind"));
         }
-        Ok(())
+        Ok(inserted == 1)
     }
 
     pub(crate) fn accepted_primary_time(

@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "metewand://schemas/v2/analysis-snapshot.schema.json",
+  "title": "Metewand standalone analysis snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "x-metewand-compatibility-version": 2,
+  "properties": {
+    "adaptive_measurements": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/adaptive_measurements"
+    },
+    "adaptive_budgets": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/adaptive_budgets"
+    },
+    "schema_version": {
+      "const": 2
+    },
+    "candidates": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/candidates"
+    },
+    "observations": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/observations"
+    },
+    "attempts": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/attempts"
+    },
+    "slots": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/slots"
+    },
+    "applicability": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/applicability"
+    },
+    "profiles": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/profiles"
+    },
+    "provenance": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/provenance"
+    },
+    "completeness": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/completeness"
+    },
+    "compatibility_classes": {
+      "$ref": "../v1/analysis-snapshot.schema.json#/properties/compatibility_classes"
+    },
+    "comparison_blocks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/block"
+      }
+    },
+    "paired_measurement_groups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "unmapped_comparison_slot_ids": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "candidates",
+    "observations",
+    "attempts",
+    "slots",
+    "applicability",
+    "profiles",
+    "provenance",
+    "completeness",
+    "compatibility_classes",
+    "comparison_blocks",
+    "paired_measurement_groups",
+    "unmapped_comparison_slot_ids"
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "block": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "../v1/common.schema.json#/$defs/sha256"
+        },
+        "benchmark": {
+          "type": "string",
+          "minLength": 1
+        },
+        "experiment": {
+          "type": "string",
+          "minLength": 1
+        },
+        "problem_instance_id": {
+          "$ref": "#/$defs/id"
+        },
+        "implementation_repetition": {
+          "$ref": "../v1/common.schema.json#/$defs/safe_nonnegative_integer"
+        },
+        "implementation_seed": {
+          "$ref": "../v1/common.schema.json#/$defs/safe_nonnegative_integer"
+        },
+        "measurement_index": {
+          "$ref": "../v1/common.schema.json#/$defs/safe_nonnegative_integer"
+        },
+        "paired_group_id": {
+          "anyOf": [
+            {
+              "$ref": "../v1/common.schema.json#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/member"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "benchmark",
+        "experiment",
+        "problem_instance_id",
+        "implementation_repetition",
+        "implementation_seed",
+        "measurement_index",
+        "paired_group_id",
+        "members"
+      ],
+      "additionalProperties": false
+    },
+    "member": {
+      "type": "object",
+      "properties": {
+        "slot_id": {
+          "$ref": "#/$defs/id"
+        },
+        "candidate_id": {
+          "$ref": "#/$defs/id"
+        },
+        "resolved_specification_id": {
+          "$ref": "#/$defs/id"
+        },
+        "implementation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "accepted",
+            "pending",
+            "active",
+            "retry_required",
+            "filtered"
+          ]
+        },
+        "selected_observation_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "slot_id",
+        "candidate_id",
+        "resolved_specification_id",
+        "implementation",
+        "status",
+        "selected_observation_id"
+      ],
+      "additionalProperties": false
+    },
+    "group": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "../v1/common.schema.json#/$defs/sha256"
+        },
+        "complete_rounds": {
+          "$ref": "../v1/common.schema.json#/$defs/safe_nonnegative_integer"
+        },
+        "stop_reason": {
+          "enum": [
+            "minimum_time",
+            "maximum_repetitions",
+            null
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "complete_rounds",
+        "stop_reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

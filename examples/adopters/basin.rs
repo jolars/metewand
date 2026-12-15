@@ -49,8 +49,11 @@ impl Implementation for Solver {
                 check_index: index,
                 work: std::collections::BTreeMap::from([("iterations".into(), state.iter())]),
             };
-            let metric = json!({"objective": state.cost()});
-            let snapshot = || Ok(json!({"x": state.param(), "local_objective": state.cost()}));
+            let (point, objective) = state
+                .current()
+                .ok_or_else(|| WorkerError::operation_failed("simplex has not been evaluated"))?;
+            let metric = json!({"objective": objective});
+            let snapshot = || Ok(json!({"x": point, "local_objective": objective}));
             if matches!(
                 trace.record(progress.clone(), metric.clone(), snapshot)?,
                 Decision::Stop(_)

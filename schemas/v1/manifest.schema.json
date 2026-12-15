@@ -493,7 +493,8 @@
               "properties": {
                 "min": { "$ref": "common.schema.json#/$defs/safe_positive_integer" },
                 "max": { "$ref": "common.schema.json#/$defs/safe_positive_integer" },
-                "min-time-seconds": { "type": "number", "exclusiveMinimum": 0 }
+                "min-time-seconds": { "type": "number", "exclusiveMinimum": 0 },
+                "paired": { "type": "boolean" }
               }
             }
           ]

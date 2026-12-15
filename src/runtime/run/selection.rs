@@ -77,13 +77,20 @@ pub(super) fn preselect(
     }
     let mut matched = BTreeSet::new();
     for experiment in &mut plan.experiments {
+        let paired = experiment.candidates.iter().any(|candidate| {
+            candidate
+                .candidate
+                .record
+                .adaptive_measurements
+                .is_some_and(|policy| policy.paired)
+        });
         let original = experiment
             .observation_policy
             .record
             .profile
             .as_ref()
-            .filter(|profile| profile.as_json().get("adaptive-budget").is_some())
-            .map(|_| experiment.candidates.clone());
+            .is_some_and(|profile| profile.as_json().get("adaptive-budget").is_some());
+        let original = (original || paired).then(|| experiment.candidates.clone());
         let bound = experiment
             .observation_policy
             .record
@@ -233,12 +240,17 @@ pub(super) fn rebuild_batches(
                 .comparison_block
                 .dataset_instance;
             let mut batch_end = batch_start;
+            let first_round = super::paired::round(
+                &resolved.candidates[first_candidate].measurements[first_measurement],
+            );
             let mut repetitions = BTreeSet::new();
             let mut adaptive_series = BTreeSet::new();
             while batch_end < end && batch_end - batch_start < lanes {
                 let (candidate, measurement) = schedule[batch_end];
                 let slot = &resolved.candidates[candidate].measurements[measurement];
-                if slot.scheduling.comparison_block.dataset_instance != dataset {
+                if slot.scheduling.comparison_block.dataset_instance != dataset
+                    || super::paired::round(slot) != first_round
+                {
                     break;
                 }
                 if slot.specification.record.adaptive_measurements.is_some()

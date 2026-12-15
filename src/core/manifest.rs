@@ -118,6 +118,8 @@ pub struct AdaptiveMeasurementRepetitions {
     pub min: u64,
     pub max: u64,
     pub min_time_ns: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paired: bool,
 }
 
 impl<'de> Deserialize<'de> for MeasurementRepetitions {
@@ -137,12 +139,15 @@ impl<'de> Deserialize<'de> for MeasurementRepetitions {
             #[serde(deserialize_with = "deserialize_safe_positive_integer")]
             max: u64,
             min_time_seconds: f64,
+            #[serde(default)]
+            paired: bool,
         }
 
         let Policy {
             min,
             max,
             min_time_seconds,
+            paired,
         } = match Declaration::deserialize(deserializer)? {
             Declaration::Fixed(count) => return Ok(Self::Fixed(count)),
             Declaration::Adaptive(policy) => policy,
@@ -162,6 +167,7 @@ impl<'de> Deserialize<'de> for MeasurementRepetitions {
             min,
             max,
             min_time_ns: nanos as u64,
+            paired,
         }))
     }
 }

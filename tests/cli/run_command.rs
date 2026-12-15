@@ -175,7 +175,10 @@ fn implementation_primary_time_preserves_zero_and_outer_wall_time() {
     let snapshot = document(&root.path().join("json/results.json"));
     public_schema_catalog()
         .unwrap()
-        .validate(PublicSchema::AnalysisSnapshot.repository_path(), &snapshot)
+        .validate(
+            PublicSchema::AnalysisSnapshotV2.repository_path(),
+            &snapshot,
+        )
         .unwrap();
     assert_eq!(
         snapshot["observations"][0]["primary_time"],
@@ -3591,5 +3594,354 @@ fn human_comparison_uses_aligned_columns() {
     assert!(
         text.lines().all(|line| line.chars().count() <= 110),
         "{text}"
+    );
+}
+
+fn paired_timing_repository(repetitions: u64, min_time_seconds: &str) -> TempDir {
+    let root = implementation_timing_repository();
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "  reference:",
+        "  reference: &reference",
+    );
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "environments:",
+        "  slower:\n    <<: *reference\n    args: [\"{sources}/worker.py\", \"implementation\", \"slow\"]\nenvironments:",
+    );
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "implementations: [\"reference\"]",
+        "implementations: [\"reference\", \"slower\"]",
+    );
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "implementation-repetitions: 1",
+        &format!("implementation-repetitions: {repetitions}"),
+    );
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "measurement-repetitions: 1",
+        &format!(
+            "measurement-repetitions: {{min: 1, max: 4, min-time-seconds: {min_time_seconds}, paired: true}}"
+        ),
+    );
+    replace(
+        root.path(),
+        "worker.py",
+        "implementation_time_ns=None",
+        "implementation_time_ns=500 if len(sys.argv) > 2 else 100",
+    );
+    root
+}
+
+fn paired_snapshot(root: &Path, run: &str, destination: &str, args: &[&str]) -> Value {
+    let mut command = vec![
+        "export",
+        "--output-dir",
+        run,
+        "--format",
+        "json",
+        "--destination",
+        destination,
+    ];
+    command.extend(args);
+    let output = metewand(root, &command);
+    assert!(output.status.success(), "{output:?}");
+    let snapshot = document(&root.join(destination).join("results.json"));
+    public_schema_catalog()
+        .unwrap()
+        .validate(
+            PublicSchema::AnalysisSnapshotV2.repository_path(),
+            &snapshot,
+        )
+        .unwrap();
+    snapshot
+}
+
+#[test]
+fn paired_adaptive_measurements_resume_registered_rounds_and_wait_for_every_clock() {
+    let root = paired_timing_repository(2, "0.000000250");
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "timing-scope:",
+        "run-order: randomized\ntiming-scope:",
+    );
+
+    let first = metewand(
+        root.path(),
+        &[
+            "run",
+            "--output-dir",
+            "run",
+            "--shared",
+            "--max-attempts",
+            "1",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(first.status.success(), "{first:?}");
+    let report: Value = serde_json::from_slice(&first.stdout).unwrap();
+    let attempt = report["data"]["attempts"][0]["attempt_id"]
+        .as_str()
+        .unwrap();
+    let partial = paired_snapshot(root.path(), "run", "partial", &[]);
+    let blocks = partial["comparison_blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    let statuses = blocks[0]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|member| member["status"].as_str().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        statuses,
+        std::collections::BTreeSet::from(["accepted", "pending"])
+    );
+    assert_eq!(
+        partial["paired_measurement_groups"][0]["complete_rounds"],
+        0
+    );
+    assert_eq!(partial["completeness"]["complete"], false);
+    let filtered = paired_snapshot(root.path(), "run", "filtered", &["--id", attempt]);
+    assert_eq!(filtered["comparison_blocks"][0]["id"], blocks[0]["id"]);
+    assert!(
+        filtered["comparison_blocks"][0]["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|member| member["status"] == "filtered"
+                && member["selected_observation_id"].is_null())
+    );
+
+    for args in [
+        [
+            "archive",
+            "create",
+            "--output-dir",
+            "run",
+            "--destination",
+            "paired.tar.gz",
+        ],
+        [
+            "archive",
+            "restore",
+            "--archive",
+            "paired.tar.gz",
+            "--destination",
+            "restored",
+        ],
+    ] {
+        let output = metewand(root.path(), &args);
+        assert!(output.status.success(), "{output:?}");
+    }
+    let restored = paired_snapshot(root.path(), "restored", "restored-partial", &[]);
+    assert_eq!(restored["comparison_blocks"], partial["comparison_blocks"]);
+    assert_eq!(
+        restored["paired_measurement_groups"],
+        partial["paired_measurement_groups"]
+    );
+
+    let finish_seed = metewand(
+        root.path(),
+        &[
+            "run",
+            "--output-dir",
+            "restored",
+            "--select",
+            attempt,
+            "--output",
+            "json",
+        ],
+    );
+    assert!(finish_seed.status.success(), "{finish_seed:?}");
+    let report: Value = serde_json::from_slice(&finish_seed.stdout).unwrap();
+    assert_eq!(report["data"]["summary"]["accepted_attempts"], 5);
+    let finish_all = metewand(
+        root.path(),
+        &["run", "--output-dir", "restored", "--output", "json"],
+    );
+    assert!(finish_all.status.success(), "{finish_all:?}");
+    let report: Value = serde_json::from_slice(&finish_all.stdout).unwrap();
+    assert_eq!(report["data"]["summary"]["accepted_attempts"], 6);
+    let final_snapshot = paired_snapshot(root.path(), "restored", "final", &["--require-complete"]);
+    let blocks = final_snapshot["comparison_blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 6);
+    assert!(blocks.iter().all(|block| {
+        block["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|member| member["status"] == "accepted")
+    }));
+    let groups = final_snapshot["paired_measurement_groups"]
+        .as_array()
+        .unwrap();
+    assert_eq!(groups.len(), 2);
+    assert!(
+        groups
+            .iter()
+            .all(|group| group["complete_rounds"] == 3 && group["stop_reason"] == "minimum_time")
+    );
+    let no_op = metewand(
+        root.path(),
+        &["run", "--output-dir", "restored", "--output", "json"],
+    );
+    assert!(no_op.status.success(), "{no_op:?}");
+    let report: Value = serde_json::from_slice(&no_op.stdout).unwrap();
+    assert_eq!(report["data"]["attempts"], serde_json::json!([]));
+    let smaller_cohort = metewand(
+        root.path(),
+        &[
+            "run",
+            "--output-dir",
+            "restored",
+            "--implementation",
+            "reference",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(smaller_cohort.status.success(), "{smaller_cohort:?}");
+    let report: Value = serde_json::from_slice(&smaller_cohort.stdout).unwrap();
+    assert_eq!(report["data"]["summary"]["accepted_attempts"], 6);
+    let combined = paired_snapshot(root.path(), "restored", "combined", &["--require-complete"]);
+    let combined_groups = combined["paired_measurement_groups"].as_array().unwrap();
+    assert_eq!(combined_groups.len(), 4);
+    assert!(groups.iter().all(|group| combined_groups.contains(group)));
+}
+
+#[test]
+fn failed_paired_member_blocks_later_rounds_until_retry_then_stops_at_cap() {
+    let root = paired_timing_repository(1, "3600");
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "implementations: [\"reference\", \"slower\"]",
+        "implementations: [\"slower\", \"reference\"]",
+    );
+
+    let marker = serde_json::to_string(&root.path().join("failed-once")).unwrap();
+    replace(
+        root.path(),
+        "worker.py",
+        "            assert role == \"implementation\" and prepared is not None",
+        &format!(
+            "            assert role == \"implementation\" and prepared is not None\n            marker = Path({marker})\n            if len(sys.argv) > 2 and not marker.exists():\n                marker.touch()\n                prepared += 1"
+        ),
+    );
+    let failed = metewand(root.path(), &["run", "--output-dir", "run"]);
+    assert_eq!(failed.status.code(), Some(5), "{failed:?}");
+    let snapshot = paired_snapshot(root.path(), "run", "failed", &[]);
+    assert_eq!(snapshot["comparison_blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        snapshot["paired_measurement_groups"][0]["complete_rounds"],
+        0
+    );
+    assert!(
+        snapshot["comparison_blocks"][0]["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|member| member["status"] == "retry_required")
+    );
+    assert!(
+        snapshot["comparison_blocks"][0]["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|member| member["status"] == "accepted")
+    );
+    let paused = metewand(
+        root.path(),
+        &["run", "--output-dir", "run", "--output", "json"],
+    );
+    let report: Value = serde_json::from_slice(&paused.stdout).unwrap();
+    assert_eq!(report["data"]["attempts"], serde_json::json!([]));
+    let retried = metewand(root.path(), &["run", "--output-dir", "run", "--retry"]);
+    assert!(retried.status.success(), "{retried:?}");
+    let snapshot = paired_snapshot(root.path(), "run", "retried", &["--require-complete"]);
+    assert_eq!(snapshot["comparison_blocks"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        snapshot["paired_measurement_groups"][0]["complete_rounds"],
+        4
+    );
+    assert_eq!(
+        snapshot["paired_measurement_groups"][0]["stop_reason"],
+        "maximum_repetitions"
+    );
+    assert_eq!(snapshot["attempts"].as_array().unwrap().len(), 9);
+}
+
+#[test]
+fn fixed_blocks_keep_pending_members_and_recover_legacy_matches_from_saved_attempts() {
+    let root = paired_timing_repository(1, "3600");
+    replace(
+        root.path(),
+        "metewand.yaml",
+        "measurement-repetitions: {min: 1, max: 4, min-time-seconds: 3600, paired: true}",
+        "measurement-repetitions: 2",
+    );
+    let run = metewand(
+        root.path(),
+        &["run", "--output-dir", "run", "--max-attempts", "1"],
+    );
+    assert!(run.status.success(), "{run:?}");
+    let snapshot = paired_snapshot(root.path(), "run", "snapshot", &[]);
+    let blocks = snapshot["comparison_blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2);
+    assert!(
+        blocks
+            .iter()
+            .all(|block| block["members"].as_array().unwrap().len() == 2)
+    );
+    assert!(
+        blocks[1]["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|member| member["status"] == "pending")
+    );
+
+    // Model an older catalog in which only attempted slots have comparison provenance.
+    let database = rusqlite::Connection::open(root.path().join("run/run.sqlite3")).unwrap();
+    let trigger: String = database
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name = 'events_no_delete'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    database
+        .execute_batch(
+            "DROP TRIGGER events_no_delete;
+         DELETE FROM events WHERE kind = 'comparison_members_registered';",
+        )
+        .unwrap();
+    database.execute_batch(&trigger).unwrap();
+    drop(database);
+    let legacy = paired_snapshot(root.path(), "run", "legacy", &[]);
+    assert_eq!(legacy["comparison_blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(legacy["comparison_blocks"][0]["id"], blocks[0]["id"]);
+    assert_eq!(
+        legacy["comparison_blocks"][0]["members"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        legacy["unmapped_comparison_slot_ids"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
     );
 }

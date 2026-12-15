@@ -253,6 +253,9 @@ pub(super) struct ExportArgs {
     /// Export format. JSON writes a complete snapshot. JSON Lines and CSV write tidy metric rows.
     #[arg(long, default_value = "jsonl", value_parser = ["json", "jsonl", "csv"])]
     pub format: String,
+    /// JSON analysis snapshot version. Defaults to the latest version.
+    #[arg(long, value_parser = ["1", "2"])]
+    pub analysis_version: Option<String>,
     /// Limit the export to the selected identity. Repeat to select several.
     #[arg(long, value_name = "ID", value_parser = NonEmptyStringValueParser::new())]
     pub id: Vec<String>,

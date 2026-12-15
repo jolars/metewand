@@ -213,6 +213,7 @@ fn separates_logical_records_from_resolved_runtime_dependencies() {
     let resolved_specification = ResolvedOneShotSpecificationRecord {
         adaptive_measurements: None,
         adaptive_budget_group: None,
+        paired_measurement_group: None,
         calibration: None,
         applicability: None,
         logical_specification: id::<OneShotLogicalSpecificationRecord>(33),

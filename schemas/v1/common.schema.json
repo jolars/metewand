@@ -9,7 +9,8 @@
       "properties": {
         "min": { "$ref": "#/$defs/safe_positive_integer" },
         "max": { "$ref": "#/$defs/safe_positive_integer" },
-        "min_time_ns": { "$ref": "#/$defs/safe_positive_integer" }
+        "min_time_ns": { "$ref": "#/$defs/safe_positive_integer" },
+        "paired": { "const": true }
       },
       "required": ["min", "max", "min_time_ns"],
       "additionalProperties": false

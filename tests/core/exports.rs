@@ -120,6 +120,7 @@ fn analysis_fixture() -> crate::core::export::analysis::AnalysisSnapshot {
         provenance_id: "metadata".into(),
     };
     AnalysisSnapshot {
+        comparisons: None,
         adaptive_measurements: Vec::new(),
         adaptive_budgets: Vec::new(),
         schema_version: 1,
@@ -225,4 +226,30 @@ fn analysis_completeness_uses_selected_results_after_successful_retries() {
     analysis.observations[0].comparison.valid = Some(false);
     analysis.check_completeness();
     assert!(!analysis.completeness.complete);
+}
+
+#[test]
+fn comparison_snapshot_fixture_has_exact_block_identity_and_canonical_bytes() {
+    use crate::core::{
+        comparison::ComparisonKey,
+        public_schemas::{PublicSchema, public_schema_catalog},
+    };
+    let fixture = include_bytes!("../../schemas/v2/fixtures/analysis-snapshot-v2.json");
+    let snapshot = CanonicalValue::from_slice(fixture).unwrap();
+    let mut bytes = snapshot.to_canonical_bytes().unwrap();
+    bytes.push(b'\n');
+    assert_eq!(bytes, fixture);
+    public_schema_catalog()
+        .unwrap()
+        .validate(
+            PublicSchema::AnalysisSnapshotV2.repository_path(),
+            snapshot.as_json(),
+        )
+        .unwrap();
+    let mut block = snapshot.as_json()["comparison_blocks"][0].clone();
+    let object = block.as_object_mut().unwrap();
+    let id = object.remove("id").unwrap();
+    object.remove("members");
+    let key: ComparisonKey = serde_json::from_value(block).unwrap();
+    assert_eq!(key.id().unwrap(), id);
 }

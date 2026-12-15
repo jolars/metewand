@@ -110,7 +110,7 @@ pub(super) fn bind_groups(candidates: &mut [ResolvedCandidate]) -> Result<(), Ru
                 Arc::make_mut(&mut measurement.specification)
                     .record
                     .adaptive_budget_group = Some(id);
-                rebind_measurement(measurement)?;
+                measurement.rebind()?;
             }
         }
     }
@@ -433,7 +433,7 @@ fn run_pilot(
             let mut pilot = measurement.clone();
             pilot.concurrency = None;
             Arc::make_mut(&mut pilot.specification).record.calibration = Some(coordinate.clone());
-            rebind_measurement(&mut pilot)?;
+            pilot.rebind()?;
             Ok(pilot)
         })
         .collect::<Result<Vec<_>, RunError>>()?;
@@ -459,6 +459,7 @@ fn run_pilot(
                     attempt: pilot.resolve_attempt(),
                     observations: pilot.resolve_observations()?,
                     delivery,
+                    comparison: None,
                 })
             })
             .collect::<Result<Vec<_>, RunError>>()?;
@@ -525,27 +526,4 @@ fn run_pilot(
         }
     }
     unreachable!("a pilot contains at least one attempt slot")
-}
-
-fn rebind_measurement(measurement: &mut ResolvedMeasurement) -> Result<(), RunError> {
-    measurement.specification =
-        Arc::new(identify_record(measurement.specification.record.clone())?);
-    measurement.attempt_slot = crate::core::identity::record_id(&measurement.attempt_record())?;
-    for warmup in Arc::make_mut(&mut measurement.warmups) {
-        warmup.record.specification = measurement.specification.id;
-        *warmup = identify_record(warmup.record.clone())?;
-    }
-    if !measurement.selection_ids.is_empty() {
-        measurement.selection_ids.extend([
-            measurement.specification.id.to_string(),
-            measurement.attempt_slot.to_string(),
-        ]);
-        measurement.selection_ids.extend(
-            measurement
-                .resolve_observations()?
-                .iter()
-                .map(|o| o.id.to_string()),
-        );
-    }
-    Ok(())
 }

@@ -150,15 +150,21 @@ impl ResultSet {
         ids: &[String],
         rebuild_index: bool,
         require_complete: bool,
+        legacy_analysis: bool,
     ) -> Result<ExportReport, ExportError> {
         let records = self.records()?;
         let selected = self.select(&records, ids)?;
         let analysis = if format == ExportFormat::Json || require_complete {
-            let analysis = analysis::project(&records, &self.inspection, &self.snapshot.tables)?;
+            let analysis = analysis::project(
+                &records,
+                &self.inspection,
+                &self.snapshot.tables,
+                format != ExportFormat::Json || legacy_analysis,
+            )?;
             Some(if ids.is_empty() {
                 analysis
             } else {
-                analysis::select(analysis, &selected)
+                analysis::select(analysis, &selected, ids)
             })
         } else {
             None

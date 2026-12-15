@@ -886,8 +886,15 @@ impl PlanResult {
             if let Some(policy) = specifications.iter().find_map(|s| s.adaptive_measurements) {
                 writeln!(
                     output,
-                    "  Adaptive measurements per specification: {}–{}, targeting {} ns of primary time.",
-                    policy.min, policy.max, policy.min_time_ns
+                    "  {}: {}–{}, targeting {} ns of primary time per implementation.",
+                    if policy.paired {
+                        "Paired adaptive rounds"
+                    } else {
+                        "Adaptive measurements per specification"
+                    },
+                    policy.min,
+                    policy.max,
+                    policy.min_time_ns
                 )
                 .expect("string write");
             }
@@ -2182,7 +2189,12 @@ fn render_adaptive_measurements(
     for series in measurements {
         writeln!(
             output,
-            "  Adaptive measurements {}: {} accepted ({}–{} requested, {} ns measured), {}.",
+            "  {} {}: {} accepted ({}–{} requested, {} ns measured), {}.",
+            if series.policy.paired {
+                "Paired adaptive measurements"
+            } else {
+                "Adaptive measurements"
+            },
             series.resolved_specification_id,
             series.accepted_measurements,
             series.policy.min,

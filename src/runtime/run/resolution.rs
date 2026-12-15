@@ -120,6 +120,7 @@ pub(super) struct ResolvedMeasurement {
     pub attempt_slot: RecordId<ResolvedAttemptSlotRecord>,
     logical_observation: RecordId<crate::core::records::LogicalObservationSlotRecord>,
     pub seed: u64,
+    pub seed_digest: ContentDigest,
     pub provenance_base: Arc<Value>,
     pub concurrency: Option<DispatchPosition>,
     pub execution_provenance: Option<CanonicalValue>,
@@ -134,6 +135,27 @@ pub(super) struct DispatchPosition {
 }
 
 impl ResolvedMeasurement {
+    pub(super) fn rebind(&mut self) -> Result<(), RunError> {
+        self.specification = Arc::new(identify_record(self.specification.record.clone())?);
+        self.attempt_slot = crate::core::identity::record_id(&self.attempt_record())?;
+        for warmup in Arc::make_mut(&mut self.warmups) {
+            warmup.record.specification = self.specification.id;
+            *warmup = identify_record(warmup.record.clone())?;
+        }
+        if !self.selection_ids.is_empty() {
+            self.selection_ids.extend([
+                self.specification.id.to_string(),
+                self.attempt_slot.to_string(),
+            ]);
+            self.selection_ids.extend(
+                self.resolve_observations()?
+                    .iter()
+                    .map(|o| o.id.to_string()),
+            );
+        }
+        Ok(())
+    }
+
     pub fn attempt_record(&self) -> ResolvedAttemptSlotRecord {
         ResolvedAttemptSlotRecord {
             logical_slot: self.logical_slot,
@@ -641,6 +663,11 @@ pub(super) fn resolve(
                 .as_ref()
                 .is_some_and(|profile| profile.policy.adaptive_budget.is_some());
             if adaptive
+                || candidate
+                    .candidate
+                    .record
+                    .adaptive_measurements
+                    .is_some_and(|policy| policy.paired)
                 || candidate
                     .implementation_capabilities
                     .iter()
@@ -1182,6 +1209,7 @@ fn resolved_specification(
     Ok(identify_record(ResolvedOneShotSpecificationRecord {
         adaptive_measurements,
         adaptive_budget_group: None,
+        paired_measurement_group: None,
         calibration: None,
         applicability,
         logical_specification,
@@ -1472,6 +1500,11 @@ fn resolve_candidate(
                 attempt_slot,
                 logical_observation: observation_slot,
                 seed: specification.specification.record.implementation_seed.value,
+                seed_digest: specification
+                    .specification
+                    .record
+                    .implementation_seed
+                    .derivation_digest,
                 provenance_base: Arc::clone(&provenance_base),
                 concurrency: None,
                 execution_provenance: None,

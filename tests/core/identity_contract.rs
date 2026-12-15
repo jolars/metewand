@@ -622,6 +622,7 @@ fn graph(mutation: Option<&str>, order: ObjectOrder, checked: bool) -> IdentityG
         ResolvedOneShotSpecificationRecord {
             adaptive_measurements: None,
             adaptive_budget_group: None,
+            paired_measurement_group: None,
             calibration: None,
             applicability,
             logical_specification,

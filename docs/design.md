@@ -236,6 +236,13 @@ primary timings determines whether the next slot is needed. The count and stop
 reason are reproducible from the accepted prefix after recovery or archive
 restoration. Implementation seed replication remains fixed.
 
+Paired adaptive measurements admit one round at a time for the resolved
+implementation cohort and seed. The minimum primary time applies to every
+member, and only the contiguous prefix of complete rounds contributes to the
+stopping decision. Round registration records every member before dispatch.
+The fixed one-shot scheduler records comparison membership at registration as
+well, so an analysis snapshot can recover pending members without the manifest.
+
 ## Architecture
 
 Metewand is one binary package with internal modules that separate domain logic

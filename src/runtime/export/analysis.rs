@@ -1,5 +1,7 @@
 //! Analysis uses persisted evidence, never the exporting host or current sources.
 
+mod comparison;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -24,12 +26,18 @@ pub(super) fn project(
     records: &[Record<'_>],
     inspection: &Inspection,
     tables: &BTreeMap<&str, Vec<Value>>,
+    legacy_analysis: bool,
 ) -> Result<AnalysisSnapshot, ExportError> {
     let graph = inspection.records();
     let mut snapshot = AnalysisSnapshot {
+        comparisons: None,
         adaptive_measurements: inspection.adaptive_measurements().to_vec(),
         adaptive_budgets: adaptive_decisions(tables)?,
-        schema_version: ANALYSIS_SCHEMA_VERSION,
+        schema_version: if legacy_analysis {
+            1
+        } else {
+            ANALYSIS_SCHEMA_VERSION
+        },
         candidates: Vec::new(),
         observations: Vec::new(),
         attempts: Vec::new(),
@@ -350,10 +358,26 @@ pub(super) fn project(
             ))
     });
     snapshot.check_completeness();
+    if legacy_analysis {
+        for series in &mut snapshot.adaptive_measurements {
+            series.policy.paired = false;
+        }
+    } else {
+        snapshot.comparisons = Some(comparison::project(
+            &snapshot.slots,
+            records,
+            inspection,
+            tables,
+        )?);
+    }
     Ok(snapshot)
 }
 
-pub(super) fn select(mut snapshot: AnalysisSnapshot, records: &[&Record<'_>]) -> AnalysisSnapshot {
+pub(super) fn select(
+    mut snapshot: AnalysisSnapshot,
+    records: &[&Record<'_>],
+    selectors: &[String],
+) -> AnalysisSnapshot {
     let candidates = records
         .iter()
         .map(|r| r.candidate_id)
@@ -391,6 +415,9 @@ pub(super) fn select(mut snapshot: AnalysisSnapshot, records: &[&Record<'_>]) ->
             .is_some_and(|id| ids.contains(id))
     });
     snapshot.attempts.retain(|a| ids.contains(a.id.as_str()));
+    if let Some(comparisons) = &mut snapshot.comparisons {
+        comparison::select(comparisons, records, &snapshot.slots, &ids, selectors);
+    }
     let metadata = snapshot
         .observations
         .iter()

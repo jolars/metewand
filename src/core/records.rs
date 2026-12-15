@@ -635,6 +635,8 @@ pub struct ResolvedOneShotSpecificationRecord {
     pub adaptive_measurements: Option<crate::core::manifest::AdaptiveMeasurementRepetitions>,
     /// The calibrated cohort is part of the effective scientific comparison.
     pub adaptive_budget_group: Option<RecordId<crate::core::adaptive::AdaptiveBudgetGroupResource>>,
+    /// Cohort whose complete rounds control admission.
+    pub paired_measurement_group: Option<ContentDigest>,
     /// Pilot coordinates separate calibration from measured executions.
     pub calibration: Option<crate::core::adaptive::CalibrationPilot>,
     /// Checked applicability evidence; absent for legacy unconditional runs.
