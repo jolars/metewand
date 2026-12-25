@@ -1,11 +1,11 @@
 {
   "manifest-version": 1,
-  "baseline-sha": "15725afc3839e7ccf8a01d05a23491e6a9b9e4d9",
+  "baseline-sha": "4c916f746f1728b2c2f8fff80fb7dc9c67d9ea3f",
   "release-targets": [
     {
       "path": ".",
-      "version": "0.13.0",
-      "tag": "v0.13.0"
+      "version": "0.14.0",
+      "tag": "v0.14.0"
     },
     {
       "path": "packages/python",
@@ -21,8 +21,8 @@
   "pending-release-targets": [
     {
       "path": ".",
-      "version": "0.13.0",
-      "tag": "v0.13.0"
+      "version": "0.14.0",
+      "tag": "v0.14.0"
     }
   ]
 }
