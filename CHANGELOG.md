@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.14.0](https://github.com/jolars/metewand/compare/v0.13.0...v0.14.0) (2026-12-25)
+
+### Features
+
+- support paired adaptive comparisons ([`50d9889`](https://github.com/jolars/metewand/commit/50d9889f61772d99cd267d28ca60b462104922bb))
+
+### Bug Fixes
+
+- **deps:** update rust crate jsonschema to 0.67.0 (#63) ([`1794044`](https://github.com/jolars/metewand/commit/179404456fd36144c3f1d5a9628b2b002b3e6689))
+- **cli:** report profile progress and accept active-time censoring ([`c4e0f17`](https://github.com/jolars/metewand/commit/c4e0f17a287c5c1d296129d82e53e424eabb7d3c))
+- **cli:** disclose unverified dependencies on measurement reuse ([`6608004`](https://github.com/jolars/metewand/commit/66080047d6379bd6836b12637e0650ec23aced15))
+- preserve paired comparison resume and export semantics ([`5443785`](https://github.com/jolars/metewand/commit/5443785f2870abb5e5a02814b2a91892fe18e2d4))
+- **deps:** patch vulnerable CSS selector dependency ([`88a3697`](https://github.com/jolars/metewand/commit/88a369734c3ba0953cfa00f84a66cf0fb5283b07))
+- **deps:** update rust crate jsonschema to 0.66.0 (#58) ([`ce66f24`](https://github.com/jolars/metewand/commit/ce66f246b239d9e44c80920999b21a771969ae08))
+- **deps:** update rust crate rusqlite to 0.44.0 (#55) ([`f6124ee`](https://github.com/jolars/metewand/commit/f6124ee2c0c4a6f087c521a1a379882ea2520313))
+- **deps:** update rust crate windows-sys to 0.101.0 (#49) ([`f2122d1`](https://github.com/jolars/metewand/commit/f2122d1c1da5d81d549336d6579e3ad72017fb98))
+- **deps:** update `serde-saphyr` to v3 ([`8cc3074`](https://github.com/jolars/metewand/commit/8cc30747b74dbe875fd67bf16436ef933f141b60)), refs [#54](https://github.com/jolars/metewand/issues/54)
+- **deps:** update rust crate jsonschema to 0.65.0 (#47) ([`5a6336a`](https://github.com/jolars/metewand/commit/5a6336a3b673008b05526b10e61c42624a8eacca))
+- **deps:** upgrade `reqwest` to 0.13 ([`9fbcded`](https://github.com/jolars/metewand/commit/9fbcdedd13d3397981a85bdb066c3807c032aa35)), refs [#48](https://github.com/jolars/metewand/issues/48)
+
 ## [0.13.0](https://github.com/jolars/metewand/compare/v0.12.0...v0.13.0) (2026-12-04)
 
 ### Features
