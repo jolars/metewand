@@ -718,6 +718,9 @@ fn streaming_adaptive_pilot_uses_active_time_and_finishes_the_round() {
 
 #[test]
 fn all_streaming_envelopes_exclude_long_evaluation_pauses() {
+    // Leave room for cold worker startup on busy runners. The five evaluations
+    // together must still outlast the execution timeout.
+    const TIMEOUT_NS: u64 = 5_000_000_000;
     for scope in ["prepare_and_execute", "execute_only", "cold_end_to_end"] {
         let stage = stage(false);
         let manifest = stage.path().join("metewand.yaml");
@@ -729,14 +732,14 @@ fn all_streaming_envelopes_exclude_long_evaluation_pauses() {
             )
             .replace("    worker-reuse: true", "    worker-reuse: false")
             .replace("    warmup-runs: 1", "    warmup-runs: 0")
-            .replace("timeout: 5 s", "timeout: 1 s");
+            .replace("max-active-time: 2 s", "max-active-time: 6 s");
         fs::write(manifest, text).unwrap();
         let evaluator = stage.path().join("evaluator.py");
         fs::write(
             &evaluator,
             fs::read_to_string(&evaluator)
                 .unwrap()
-                .replace("    x =", "    import time\n    time.sleep(0.25)\n    x ="),
+                .replace("    x =", "    import time\n    time.sleep(1.05)\n    x ="),
         )
         .unwrap();
         let output = invoke(
@@ -758,8 +761,8 @@ fn all_streaming_envelopes_exclude_long_evaluation_pauses() {
         );
         let points = report["attempts"][0]["observations"].as_array().unwrap();
         let last = points.last().unwrap();
-        assert!(last["profile"]["evaluation_time_ns"].as_u64().unwrap() >= 1_250_000_000);
-        assert!(last["profile"]["active_time_ns"].as_u64().unwrap() < 1_000_000_000);
+        assert!(last["profile"]["evaluation_time_ns"].as_u64().unwrap() > TIMEOUT_NS);
+        assert!(last["profile"]["active_time_ns"].as_u64().unwrap() < TIMEOUT_NS);
         let record = document(
             stage
                 .path()
