@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.14.1](https://github.com/jolars/metewand/compare/v0.14.0...v0.14.1) (2027-01-01)
+
+### Bug Fixes
+
+- **deps:** update rust crate jsonschema to 0.68.0 (#72) ([`f5377f3`](https://github.com/jolars/metewand/commit/f5377f373857d5abb6f9b6c5ec7b4951f7b53115))
+
 ## [0.14.0](https://github.com/jolars/metewand/compare/v0.13.0...v0.14.0) (2026-12-25)
 
 ### Features
