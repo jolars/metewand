@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { load } from "cheerio";
+import { createDocument } from "@mixmark-io/domino";
 import TurndownService from "turndown";
 import { tables } from "turndown-plugin-gfm";
 
@@ -23,35 +23,38 @@ async function* pages(directory) {
 
 const routes = {};
 for await (const path of pages(root)) {
-  const $ = load(await readFile(path, "utf8"));
-  const content = $("#VPContent").clone();
-  if (!content.length) throw new Error(`Missing page content in ${path}`);
-  content
-    .find(
-      "script, style, nav, aside, footer, button, svg, .header-anchor, .VPDocFooter, .VPDocAside, .lang",
-    )
-    .remove();
-  content.find(".VPHero .name").append(" ");
-  content.find(".vp-code-group").each((_index, element) => {
-    const group = $(element);
-    const blocks = group.children(".blocks").children();
-    const tabs = group.children(".tabs");
-    tabs.find("label").each((index, label) => {
-      const title = $("<p>").text($(label).text());
-      blocks.eq(index).before(title);
+  const document = createDocument(await readFile(path, "utf8"));
+  const content = document.getElementById("VPContent");
+  if (!content) throw new Error(`Missing page content in ${path}`);
+  for (const element of content.querySelectorAll(
+    "script, style, nav, aside, footer, button, svg, .header-anchor, .VPDocFooter, .VPDocAside, .lang",
+  )) {
+    element.remove();
+  }
+  for (const name of content.querySelectorAll(".VPHero .name")) {
+    name.appendChild(document.createTextNode(" "));
+  }
+  for (const group of content.querySelectorAll(".vp-code-group")) {
+    const tabs = group.querySelector(".tabs");
+    const labels = tabs.querySelectorAll("label");
+    const blocks = group.querySelector(".blocks");
+    // Inserting titles changes the live children collection.
+    Array.from(blocks.children).forEach((block, index) => {
+      const title = document.createElement("p");
+      title.textContent = labels[index].textContent;
+      blocks.insertBefore(title, block);
     });
     tabs.remove();
-  });
-  content.find("pre").each((_index, element) => {
-    const code = $(element).find("code");
-    const language = $(element)
-      .parent()
-      .attr("class")
-      ?.match(/(?:^|\s)language-([\w-]+)/)?.[1];
-    if (language) code.attr("class", `language-${language}`);
-    code.text(code.text());
-  });
-  const markdown = converter.turndown(content.html()) + "\n";
+  }
+  for (const code of content.querySelectorAll("pre code")) {
+    const language = code.closest("pre").parentElement.className.match(
+      /(?:^|\s)language-([\w-]+)/,
+    )?.[1];
+    if (language) code.className = `language-${language}`;
+    // Strip syntax highlighting while preserving the code and whitespace.
+    code.textContent = code.textContent;
+  }
+  const markdown = converter.turndown(content) + "\n";
   const name = relative(root, path).replace(/\.html$/, ".md");
   const target = join(root, "markdown", name);
   await mkdir(join(target, ".."), { recursive: true });

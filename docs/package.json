@@ -15,8 +15,8 @@
     "preview:worker": "cf dev"
   },
   "devDependencies": {
+    "@mixmark-io/domino": "^2.3.0",
     "cf": "1.4.0",
-    "cheerio": "^1.2.0",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2",
     "vitepress": "1.6.4",
@@ -25,7 +25,6 @@
   "overrides": {
     "vite": "^8.4.6",
     "undici": "^8.14.1",
-    "css-what": "^8.1.0",
     "miniflare": {
       "ws": "^8.23.4"
     }
